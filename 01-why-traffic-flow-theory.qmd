@@ -1,0 +1,197 @@
+# Why Traffic Flow Theory? {#sec-why-traffic-flow-theory}
+
+Pick any commute you've ever suffered through. Some mornings the road runs
+free and you barely touch the brake. Other mornings, for no visible reason —
+no crash, no construction, nothing — traffic thickens into a crawl, then
+clears again ten minutes later as if nothing happened. It feels random. It
+is not. It is the signature of a system with its own internal physics, and
+learning to read that signature is what this book is about.
+
+**Traffic flow theory** is the quantitative study of how vehicles move
+through a road, individually and collectively. It sits at an unusually
+satisfying intersection: precise enough to predict, with real accuracy, how
+long your commute will take if a lane closes; humble enough to admit that a
+single hesitant driver can trigger a wave of braking that outlives the
+event that caused it by twenty minutes.
+
+## A very short history
+
+The field traces its modern beginning to 1934, when Bruce Greenshields
+stood by a road with a stopwatch and camera and did something nobody had
+quite done before: he plotted vehicle speed against how tightly packed the
+traffic was, and noticed the points fell close to a straight line. That
+simple observation — that speed and density are *related*, and the
+relationship can be written down — is the ancestor of @sec-fundamental-diagram
+in this book.
+
+Twenty years later, researchers at General Motors' research laboratories
+asked a different question: never mind the whole stream, what does *one*
+driver do in response to the car ahead? Their answer — a family of
+"car-following" equations relating a driver's acceleration to the gap and
+relative speed to the vehicle in front — is where @sec-chasing-the-car-ahead
+of this book begins.
+
+And in 1955–56, Lighthill, Whitham, and Richards independently proposed
+treating a stream of traffic the way you'd treat water flowing down a
+channel: as a continuous fluid governed by a conservation law. Their theory
+predicts something genuinely surprising — that congestion can travel
+*backward* through a line of cars, against the direction of travel, as a
+wave — which is the subject of @sec-waves-in-the-stream.
+
+Three different ways of looking at the same phenomenon — a point measurement
+lens, a single-driver lens, and a fluid lens — turn out to be complementary,
+not competing. This book visits all three, in that order, because each one
+builds intuition the next one needs.
+
+::: {.callout-tip title="🛣️ Practical Insight"}
+You will see all three viewpoints again once you leave this book: point
+measurements are how highway agencies actually collect data (loop
+detectors, radar, cameras); the car-following viewpoint is how
+micro-simulation software like VISSIM or SUMO works internally; and the
+fluid viewpoint is how agencies estimate how a lane closure or a new ramp
+will affect a whole corridor without simulating every vehicle.
+:::
+
+## How this book will show you data
+
+Every chapter in this book works with data the same way: load it into a
+`tibble` (a modern, tidyverse-flavored data frame), transform it with
+`dplyr`, and visualize it with `ggplot2`. If you already know R, this will
+feel completely familiar. If you don't, the code is short enough, and
+repeated often enough, that it should become familiar quickly.
+
+```{r}
+#| label: setup-ch1
+library(tidyverse)
+source("R/theme_traffic.R")
+```
+
+That `source()` line loads a single custom ggplot2 theme, `theme_traffic()`,
+used for every figure in this book — so once you've seen one plot, the
+visual grammar of all the others will already be familiar.
+
+::: {.callout-note title="📊 Worked Example 1.1 — A First Look at Traffic Data"}
+Imagine a loop detector embedded in the pavement of a single freeway lane.
+Every 30 seconds it reports how many vehicles rolled over it. Here are 15
+minutes of (synthetic but realistic) counts:
+
+```{r}
+#| label: fig-loop-counts
+#| fig-cap: "Vehicles counted at one point on a freeway lane, one 30-second interval at a time, converted to an equivalent hourly flow rate."
+detector <- tibble(
+  interval_start_s = seq(0, 870, by = 30),
+  vehicle_count = c(4, 6, 5, 7, 9, 12, 15, 18, 20, 22,
+                     19, 17, 14, 11, 9, 8, 7, 6, 5, 6,
+                     7, 8, 9, 10, 11, 10, 9, 8, 7, 6)
+)
+
+detector <- detector |>
+  mutate(flow_veh_per_hr = vehicle_count * (3600 / 30))
+
+detector |>
+  ggplot(aes(interval_start_s, flow_veh_per_hr)) +
+  geom_col(fill = traffic_palette[["teal"]]) +
+  labs(
+    title = "Vehicles Counted at a Single Point Over 15 Minutes",
+    subtitle = "Each 30-second count converted to an hourly flow rate",
+    x = "Time into observation window (s)", y = "Flow (veh/h)"
+  )
+```
+
+Notice what we just did: a count over 30 seconds became a *rate* — "vehicles
+per hour" — by multiplying by `3600 / 30`. This is the single most common
+unit conversion in the entire subject, and we'll formalize it as the
+variable **flow**, $q$, in the next chapter. For now, just notice the
+shape: flow climbs, peaks around the 5–6 minute mark, and falls again — the
+kind of short-lived surge you'd see behind a slow-moving vehicle, or as a
+traffic signal two kilometers upstream releases a platoon of cars.
+:::
+
+## A gotcha worth meeting early
+
+Here is a question that sounds like it should have an obvious answer:
+*what was the average speed of the vehicles on the road?* It turns out the
+answer depends, in a very specific and non-obvious way, on *how* you
+measured "average" — and the two most natural ways to do it give
+different numbers.
+
+::: {.callout-note title="📊 Worked Example 1.2 — Two Averages, Two Answers"}
+Suppose five vehicles pass a fixed observation point over a short interval,
+with these individual speeds:
+
+```{r}
+#| label: two-speed-averages
+spot_speeds_kmh <- c(88, 92, 45, 90, 95) # one slow truck among faster cars
+
+time_mean_speed <- mean(spot_speeds_kmh)
+space_mean_speed <- length(spot_speeds_kmh) / sum(1 / spot_speeds_kmh)
+
+tibble(
+  measure = c(
+    "Time-mean speed (arithmetic mean)",
+    "Space-mean speed (harmonic mean)"
+  ),
+  value_kmh = round(c(time_mean_speed, space_mean_speed), 1)
+)
+```
+
+Averaging the speeds directly (the **time-mean speed**, because it's an
+average *over time* at one point) gives `r round(time_mean_speed, 1)` km/h.
+But if instead you'd photographed a short stretch of road at one instant and
+asked "how fast, on average, is the traffic *occupying this stretch*
+moving?", the right calculation is the harmonic mean — the **space-mean
+speed** — which gives `r round(space_mean_speed, 1)` km/h: noticeably lower.
+
+The reason is intuitive once you see it: the slow truck spends *more time*
+occupying any given stretch of road than the fast cars do, so when you
+average "over space" it counts for more. Space-mean speed is always less
+than or equal to time-mean speed, and the gap grows with how spread out the
+speeds are.
+:::
+
+::: {.callout-important title="⚠️ Common Pitfall"}
+Mixing up time-mean and space-mean speed is one of the most common errors
+in introductory traffic analysis — and it isn't just pedantic. Space-mean
+speed is the one that belongs in the fundamental relationship you'll meet
+in the next chapter ($q = k v$); using time-mean speed there gives a
+subtly, sometimes significantly, wrong answer.
+:::
+
+::: {.callout-caution title="🧪 Try It Yourself"}
+Six vehicles pass a sensor with speeds (km/h): 60, 62, 58, 61, 20, 63. One
+of them — clearly — is doing something unusual. Compute both the time-mean
+and space-mean speed in R, and describe in one sentence how much that one
+slow vehicle drags the space-mean speed down compared to the time-mean
+speed.
+
+::: {.callout-note title="Solution" collapse="true"}
+```{r}
+#| label: try-it-ch1
+speeds <- c(60, 62, 58, 61, 20, 63)
+tm <- mean(speeds)
+sm <- length(speeds) / sum(1 / speeds)
+tibble(
+  time_mean = round(tm, 1),
+  space_mean = round(sm, 1),
+  gap = round(tm - sm, 1)
+)
+```
+The single slow vehicle (20 km/h) pulls the space-mean speed down by about
+`r { s <- c(60,62,58,61,20,63); round(mean(s) - length(s)/sum(1/s), 1) }`
+km/h relative to the time-mean speed — a large effect from one vehicle out
+of six, because it occupies the road for disproportionately longer.
+:::
+:::
+
+::: {.takeaways}
+**Key Takeaways**
+
+- Traffic flow theory studies vehicles both individually (car-following)
+  and collectively (as a fluid-like stream); this book visits both views,
+  organized by scale.
+- A raw vehicle count over a short interval is usually converted to an
+  hourly rate — the variable we'll call *flow* starting in the next chapter.
+- Time-mean speed (arithmetic average at a point) and space-mean speed
+  (harmonic average over a stretch of road) are genuinely different
+  quantities, and traffic theory's core equations need the space-mean one.
+:::

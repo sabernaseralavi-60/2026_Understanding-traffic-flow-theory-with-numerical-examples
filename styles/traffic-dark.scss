@@ -1,0 +1,74 @@
+/*-- scss:defaults --*/
+
+$asphalt:        #1B1D21;
+$panel:          #24272C;
+$teal:           #3FC1CB;
+$amber:          #F2A900;
+$safety-orange:  #FF7A5C;
+$slate:          #B9C0C6;
+$fog:            #7A828A;
+
+$body-bg:        $asphalt;
+$body-color:     #E8E6E1;
+$link-color:     $teal;
+$selection-bg:   rgba($amber, .35);
+
+$navbar-bg:      #141518;
+$navbar-fg:      #F1EFE9;
+$navbar-hl:      $amber;
+
+$sidebar-bg:     #17181B;
+$sidebar-fg:     #E8E6E1;
+
+$font-family-sans-serif: "Source Sans 3", "Segoe UI", Helvetica, Arial, sans-serif;
+$font-family-monospace: "Fira Code", "Cascadia Code", Consolas, monospace;
+$font-family-serif: "Source Serif 4", Georgia, serif;
+
+$headings-font-family: $font-family-serif;
+$headings-color: #F1EFE9;
+
+$code-bg: #202226;
+$code-color: #F2A900;
+
+$toc-color: $teal;
+$toc-active-border: $amber;
+
+/*-- scss:rules --*/
+
+#title-block-header {
+  border-bottom: 4px solid $amber;
+  padding-bottom: 1.2rem;
+  margin-bottom: 2rem;
+}
+
+div.callout {
+  border-radius: 6px;
+  background-color: $panel;
+}
+
+div.callout-note { border-left-color: $teal; }
+div.callout-note .callout-header { background-color: rgba($teal, .18); color: $teal; }
+
+div.callout-tip { border-left-color: $amber; }
+div.callout-tip .callout-header { background-color: rgba($amber, .18); color: $amber; }
+
+div.callout-important { border-left-color: $safety-orange; }
+div.callout-important .callout-header { background-color: rgba($safety-orange, .18); color: $safety-orange; }
+
+div.callout-caution { border-left-color: $fog; }
+div.callout-caution .callout-header { background-color: rgba($fog, .14); color: $slate; }
+
+pre.sourceCode {
+  border-radius: 6px;
+  border: 1px solid #33363B;
+}
+
+.takeaways {
+  background: linear-gradient(135deg, rgba($teal,.12), rgba($amber,.10));
+  border: 1px solid rgba($slate, .2);
+  border-radius: 8px;
+  padding: 1rem 1.25rem;
+  margin: 1.5rem 0;
+}
+.takeaways > :first-child { margin-top: 0; }
+.takeaways > :last-child { margin-bottom: 0; }

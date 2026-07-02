@@ -1,0 +1,213 @@
+# Signals and Intersections {#sec-signals-and-intersections}
+
+```{r}
+#| label: setup-ch10
+#| include: false
+library(tidyverse)
+source("R/theme_traffic.R")
+```
+
+A traffic signal is, from the point of view of everything in this book, a
+bottleneck that turns itself on and off on a schedule: capacity zero during
+red, a high saturation flow rate during green, repeating every cycle. The
+cumulative-diagram thinking from @sec-when-traffic-stops applies almost
+unchanged — it's just that now the bottleneck's capacity is a *deliberate
+design choice*, and that opens up a genuinely different question: how do
+you pick the cycle length and the green splits well?
+
+## The vocabulary of a signal
+
+- **Saturation flow rate**, $s$: the maximum rate vehicles can discharge
+  through the intersection while the light is green and there's a queue
+  (typically ~1,700–1,900 veh/h per lane).
+- **Effective green**, $g$: the portion of the cycle actually usable for
+  discharging traffic (cycle length $C$ minus lost time for starting and
+  stopping).
+- **Flow ratio**, $y = q/s$: demand as a fraction of saturation flow.
+- **Degree of saturation**, $x = q / (s \cdot g/C)$: demand as a fraction of
+  the approach's actual *capacity* — the traffic-signal version of the
+  $v/c$ ratio from the last chapter.
+
+## Webster's optimal cycle length
+
+In 1958, Rodney Webster derived a cycle length that minimizes total
+intersection delay, using two ingredients: the **lost time** $L$ (a few
+seconds of unusable time per phase, spent on drivers starting up and the
+tail end of vehicles clearing) and $Y$, the sum of the flow ratios of the
+*critical* (busiest) movement in each phase:
+
+$$
+C_{\text{opt}} = \frac{1.5L + 5}{1 - Y}
+$$
+
+Once you have $C$, green time is normally split between phases in
+proportion to each phase's flow ratio $y_i$, giving every critical movement
+a fair share of the available green relative to how busy it is.
+
+::: {.callout-note title="📊 Worked Example 10.1 — Timing a Four-Leg Intersection"}
+A simple two-phase intersection: North-South carries 600 veh/h at a
+saturation flow of 1,800 veh/h; East-West carries 450 veh/h at 1,700 veh/h.
+Lost time is 4 seconds per phase.
+
+```{r}
+#| label: signal-timing
+q_ns <- 600; s_ns <- 1800
+q_ew <- 450; s_ew <- 1700
+lost_time_per_phase <- 4
+n_phases <- 2
+
+y_ns <- q_ns / s_ns
+y_ew <- q_ew / s_ew
+Y <- y_ns + y_ew
+L <- lost_time_per_phase * n_phases
+
+C_opt <- (1.5 * L + 5) / (1 - Y)
+
+g_available <- C_opt - L
+g_ns <- g_available * y_ns / Y
+g_ew <- g_available * y_ew / Y
+
+lambda_ns <- g_ns / C_opt
+lambda_ew <- g_ew / C_opt
+
+x_ns <- q_ns / (s_ns * lambda_ns)
+x_ew <- q_ew / (s_ew * lambda_ew)
+
+tibble(
+  approach = c("North-South", "East-West"),
+  flow_ratio_y = round(c(y_ns, y_ew), 3),
+  effective_green_s = round(c(g_ns, g_ew), 1),
+  degree_of_saturation_x = round(c(x_ns, x_ew), 3)
+)
+```
+
+Webster's formula gives an optimal cycle length of about
+**`r round(C_opt, 1)` seconds**. Notice something that looks almost too
+tidy to be a coincidence: both approaches come out to almost exactly the
+same degree of saturation, `r round(x_ns, 2)`. It isn't a coincidence —
+allocating green time in proportion to each approach's flow ratio
+*algebraically guarantees* every critical approach ends up equally
+saturated, no matter how different their raw demands are. Webster's method
+isn't just minimizing total delay; it's implicitly being fair about it.
+:::
+
+## How much does each vehicle wait?
+
+Webster also gave an (approximate) average-delay formula per vehicle, with
+two main components: a **uniform delay** term $d_1$, which is just the
+geometric delay you'd get from a perfectly regular queue with no
+randomness, and a **random / overflow delay** term $d_2$, which blows up
+as demand approaches capacity — exactly the same blow-up behavior we saw
+for a simple bottleneck in @sec-when-traffic-stops.
+
+$$
+d_1 = \frac{C(1-\lambda)^2}{2(1-\lambda x)} \qquad\qquad
+d_2 = \frac{x^2}{2q(1-x)}
+$$
+
+($d_1$ is in seconds directly; in $d_2$, $q$ must be in **vehicles per
+second**, not per hour, for the result to come out in seconds too — the
+exact conversion the Common Pitfall box below is about.)
+
+(Webster's full formula includes a small third correction term; we omit it
+here for simplicity, as many introductory treatments do — it typically
+adjusts the total by only 5–15%.)
+
+::: {.callout-note title="📊 Worked Example 10.2 — Delay, and Why It Explodes Near Capacity"}
+```{r}
+#| label: fig-signal-delay
+#| fig-cap: "Average delay per vehicle on the North-South approach as demand rises toward its signal-controlled capacity. The same runaway shape as Chapter 8's queueing delay — now caused by a red light instead of a temporary bottleneck."
+webster_delay <- function(q, s, g, C) {
+  # q and s in veh/h throughout, matching the rest of this chapter --
+  # except inside d2, which needs q in veh/SECOND (see Pitfall below).
+  lambda <- g / C
+  x <- q / (s * lambda)
+  q_per_sec <- q / 3600
+  d1 <- (C * (1 - lambda)^2) / (2 * (1 - lambda * pmin(x, 0.98)))
+  d2 <- (x^2) / (2 * q_per_sec * (1 - pmin(x, 0.98)))
+  d1 + d2
+}
+
+demand_seq <- seq(50, 0.97 * s_ns * lambda_ns, length.out = 200)
+delay_curve <- tibble(q = demand_seq) |>
+  mutate(delay_s = webster_delay(q, s_ns, g_ns, C_opt))
+
+actual_delay_ns <- webster_delay(q_ns, s_ns, g_ns, C_opt)
+
+ggplot(delay_curve, aes(q, delay_s)) +
+  geom_line(color = traffic_palette[["teal"]], linewidth = 1.1) +
+  geom_point(aes(q_ns, actual_delay_ns),
+             color = traffic_palette[["safety_orange"]], size = 3) +
+  labs(
+    title = "Average Delay per Vehicle, North-South Approach",
+    subtitle = "Orange point: this intersection's actual 600 veh/h demand",
+    x = "Demand (veh/h)", y = "Average delay per vehicle (s)"
+  )
+```
+
+At its actual demand of 600 veh/h, the North-South approach's average
+vehicle delay is about **`r round(actual_delay_ns, 1)` seconds**. The curve
+makes clear why signal designers avoid running an approach anywhere near
+its capacity on purpose: delay barely grows for the first two-thirds of the
+demand range, then rises sharply — the same runaway shape, and the same
+underlying reason ($x \to 1$), as the deterministic queueing delay in
+@sec-when-traffic-stops.
+:::
+
+::: {.callout-tip title="🛣️ Practical Insight"}
+A degree of saturation $x$ around 0.85–0.90 is a common practical design
+ceiling for exactly this reason: it sits just before the curve's steep
+part, leaving a margin against the day-to-day randomness in demand that a
+purely deterministic formula like this one doesn't capture.
+:::
+
+::: {.callout-important title="⚠️ Common Pitfall"}
+$C$ and the delay terms are in **seconds**, while $q$ is usually given in
+**vehicles per hour**. The $d_2$ formula needs $q$ in vehicles *per
+second* to give a delay in seconds — an easy conversion to forget, and one
+that (like the headway pitfall in @sec-gaps-in-the-stream) throws the
+answer off by a factor of 3,600 if missed. The code above sidesteps this by
+keeping the units Webster's original formula expects throughout; if you
+adapt it, double-check every input's units before trusting the output.
+:::
+
+::: {.callout-caution title="🧪 Try It Yourself"}
+Suppose East-West demand grows from 450 to 600 veh/h (saturation flow
+unchanged at 1,700 veh/h) while North-South stays the same. Recompute
+Webster's optimal cycle length. Does it get longer or shorter, and does
+that match your intuition?
+
+::: {.callout-note title="Solution" collapse="true"}
+```{r}
+#| label: try-it-ch10
+q_ew_new <- 600
+y_ew_new <- q_ew_new / s_ew
+Y_new <- y_ns + y_ew_new
+C_opt_new <- (1.5 * L + 5) / (1 - Y_new)
+
+tibble(
+  scenario = c("Original", "Higher EW demand"),
+  Y = round(c(Y, Y_new), 3),
+  C_opt_s = round(c(C_opt, C_opt_new), 1)
+)
+```
+The optimal cycle length gets *longer* — from about `r round(C_opt,0)` s to
+about `r round(C_opt_new,0)` s. This matches intuition: more total demand
+relative to capacity ($Y$ closer to 1) means the intersection needs more
+total green time to serve it, and since lost time is a fixed cost paid
+once per cycle regardless of length, spreading it over a longer cycle also
+makes it proportionally cheaper.
+:::
+:::
+
+::: {.takeaways}
+**Key Takeaways**
+
+- A signal is a periodic bottleneck; Webster's cycle length
+  $C_{\text{opt}} = (1.5L+5)/(1-Y)$ minimizes total intersection delay
+  given the lost time and critical flow ratios.
+- Splitting green time in proportion to each approach's flow ratio
+  equalizes the degree of saturation across all critical approaches.
+- Delay has the same runaway shape near capacity that deterministic
+  queueing delay does — for the same underlying reason.
+:::

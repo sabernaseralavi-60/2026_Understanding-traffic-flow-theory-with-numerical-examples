@@ -1,0 +1,235 @@
+# Chasing the Car Ahead {#sec-chasing-the-car-ahead}
+
+```{r}
+#| label: setup-ch4
+#| include: false
+library(tidyverse)
+library(deSolve)
+library(patchwork)
+source("R/theme_traffic.R")
+```
+
+Parts I of this book treated traffic as an aggregate — flows, densities,
+distributions of gaps. Now we zoom all the way in, to the single most
+repeated decision in all of driving: *what do I do about the car in front
+of me?* This chapter builds a mathematical model of exactly that decision,
+one driver at a time.
+
+## The stimulus-response idea
+
+In the 1950s, researchers at General Motors proposed that a driver's
+acceleration is a *response* to a *stimulus* coming from the vehicle ahead
+— specifically, the relative speed between the two vehicles — applied after
+a short reaction time. In its simplest form, this **car-following model**
+says:
+
+$$
+a_n(t + T) = \lambda \big[ v_{n-1}(t) - v_n(t) \big]
+$$
+
+Vehicle $n$ (the follower) accelerates, $T$ seconds later, in proportion to
+how much faster or slower the vehicle ahead ($n-1$) was moving at time $t$.
+$\lambda$ is the **sensitivity coefficient**: how aggressively the driver
+responds. If the leader is pulling away ($v_{n-1} > v_n$), the follower
+speeds up; if the leader is slowing down, the follower brakes — both after
+a short delay for perception and reaction.
+
+::: {.callout-tip title="🛣️ Practical Insight"}
+This is the simplest member of a whole family of General Motors ("GHR")
+car-following models; more elaborate versions let $\lambda$ depend on the
+follower's own speed and on the spacing between vehicles, to better match
+observed driving data. But the core idea — delayed, proportional response
+to relative speed — survives in essentially every microscopic
+traffic-simulation package used today, including commercial tools like
+VISSIM and open ones like SUMO.
+:::
+
+## Simulating a follower
+
+Because the model includes a reaction-time delay, simulating it means
+solving a differential equation where the leader's influence is evaluated
+slightly in the *past*. We can do this directly in R with the `deSolve`
+package, by writing the leader's speed as a function of time and simply
+evaluating it at $t - T$.
+
+::: {.callout-note title="📊 Worked Example 4.1 — A Following Vehicle Reacts to Braking"}
+Suppose the lead vehicle cruises at 90 km/h (25 m/s), brakes down to 36 km/h
+(10 m/s) over a few seconds, holds that speed briefly, then speeds back up.
+We describe that speed profile with a few keyframes and linear
+interpolation between them:
+
+```{r}
+#| label: lead-profile
+lead_keyframes <- tibble(
+  t = c(0, 10, 15, 25, 32, 60),
+  v = c(25, 25, 10, 10, 25, 25) # m/s
+)
+
+v_lead <- function(t) {
+  approx(lead_keyframes$t, lead_keyframes$v, xout = t, rule = 2)$y
+}
+```
+
+The follower's model has two state variables — its speed $v$ and its
+position $x$ — and reacts to the leader's speed one reaction-time ago:
+
+```{r}
+#| label: car-following-ode
+car_following <- function(t, state, parms) {
+  with(as.list(c(state, parms)), {
+    stimulus <- v_lead(max(t - T_react, 0)) - v
+    dv <- lambda * stimulus
+    dx <- v
+    list(c(dv, dx))
+  })
+}
+
+parms <- c(lambda = 0.35, T_react = 1.2)
+times <- seq(0, 60, by = 0.1)
+
+follower <- ode(
+    y = c(v = 25, x = 40), times = times,
+    func = car_following, parms = parms
+  ) |>
+  as.data.frame() |>
+  as_tibble() |>
+  rename(t = time)
+```
+
+We started the follower 40 m behind the leader. Let's reconstruct the
+leader's own trajectory (simple numerical integration of its speed profile)
+and plot both:
+
+```{r}
+#| label: fig-car-following
+#| fig-cap: "A following vehicle (teal) reacting, 1.2 seconds later, to a lead vehicle (orange) that brakes and then re-accelerates. Top: speed. Bottom: position (time-space diagram)."
+lead_traj <- tibble(t = times, v = v_lead(times)) |>
+  mutate(x = 40 + cumsum(v * c(0, diff(times))))
+
+orange <- traffic_palette[["safety_orange"]]
+teal <- traffic_palette[["teal"]]
+
+speed_panel <- ggplot() +
+  geom_line(data = lead_traj, aes(t, v * 3.6),
+            color = orange, linewidth = 1) +
+  geom_line(data = follower, aes(t, v * 3.6),
+            color = teal, linewidth = 1) +
+  labs(title = "Speed", x = NULL, y = "Speed (km/h)")
+
+position_panel <- ggplot() +
+  geom_line(data = lead_traj, aes(t, x), color = orange, linewidth = 1) +
+  geom_line(data = follower, aes(t, x), color = teal, linewidth = 1) +
+  labs(title = "Position", x = "Time (s)", y = "Position (m)")
+
+speed_panel / position_panel
+```
+
+The teal follower's speed curve is a delayed, smoothed echo of the orange
+leader's — exactly the "stimulus, delay, response" behavior the equation
+describes. Notice the gap between the two position curves narrows sharply
+while the leader brakes, then recovers: precisely the closing-in-then-
+recovering feeling you have as a passenger when the car ahead brakes hard.
+:::
+
+## A simpler rule of thumb: safe spacing
+
+An older, purely geometric alternative to the stimulus-response model is
+**Pipes' rule**: maintain a spacing of at least one vehicle length for
+every 10 mph (about 16 km/h) of speed. Generalized, this is a
+**safe-distance model**: keep enough gap to stop if the leader stops
+suddenly, given your own reaction time $T$ and a following vehicle length
+$L$:
+
+$$
+s_{\min}(v) = L + v\,T
+$$
+
+This is the mathematical version of the "three-second rule" taught in
+driver's education: at higher speeds, keep proportionally more distance,
+because it takes proportionally more distance to react and stop.
+
+::: {.callout-note title="📊 Worked Example 4.2 — Calibrating the Sensitivity Coefficient"}
+In practice, $\lambda$ isn't chosen — it's *estimated* from observed
+trajectory data using the definition of the model directly: acceleration is
+proportional to relative speed, so a simple linear regression through the
+origin recovers it. Here we simulate "observed" data from a known
+$\lambda = 0.35\ \text{s}^{-1}$, add realistic measurement noise, and see
+whether ordinary least squares can recover it:
+
+```{r}
+#| label: calibrate-lambda
+set.seed(11)
+n_obs <- 200
+lambda_true <- 0.35
+
+observed <- tibble(
+  relative_speed_ms = rnorm(n_obs, mean = 0, sd = 5),
+) |>
+  mutate(acceleration_ms2 = lambda_true * relative_speed_ms +
+           rnorm(n_obs, 0, 0.15))
+
+fit <- lm(acceleration_ms2 ~ 0 + relative_speed_ms, data = observed)
+lambda_hat <- coef(fit)[["relative_speed_ms"]]
+
+tibble(true_lambda = lambda_true, estimated_lambda = round(lambda_hat, 3))
+```
+
+The regression recovers `r round(lambda_hat, 3)` from noisy data — very
+close to the true value of 0.35. This is, in miniature, exactly how
+real car-following models are calibrated from vehicle-trajectory datasets:
+collect relative speeds and the accelerations that followed them, and fit.
+:::
+
+::: {.callout-important title="⚠️ Common Pitfall"}
+If $\lambda$ (sensitivity) and $T$ (reaction time) are too large together,
+the follower doesn't just react — it *overreacts*, braking harder than
+necessary and then accelerating harder than necessary, oscillating around
+the leader's speed instead of smoothly tracking it. This isn't just a
+simulation quirk: it's the mathematical seed of the stop-and-go waves we'll
+meet in @sec-individuals-to-streams and @sec-waves-in-the-stream. As a rule
+of thumb, keeping $\lambda T$ well under about 0.5 keeps a single
+follower's response smooth and non-oscillatory.
+:::
+
+::: {.callout-caution title="🧪 Try It Yourself"}
+Using the safe-distance formula $s_{\min}(v) = L + vT$, compute the minimum
+safe spacing for a 5 m vehicle with a 1.5 s reaction time, at both 50 km/h
+and 110 km/h. How many times larger is the safe spacing at highway speed
+than at urban speed?
+
+::: {.callout-note title="Solution" collapse="true"}
+```{r}
+#| label: try-it-ch4
+L <- 5
+T_react <- 1.5
+
+safe_spacing <- function(v_kmh) L + (v_kmh / 3.6) * T_react
+
+tibble(
+  speed_kmh = c(50, 110),
+  s_min_m = round(safe_spacing(c(50, 110)), 1)
+)
+```
+Safe spacing grows from about 25.8 m at 50 km/h to about 50.8 m at
+110 km/h — roughly **`r round(safe_spacing(110)/safe_spacing(50), 1)`
+times** larger, even though speed only a bit more than doubled. Spacing
+requirements grow linearly with speed, but the *vehicle length* portion
+stays fixed, so the ratio is slightly less than the ratio of speeds.
+:::
+:::
+
+::: {.takeaways}
+**Key Takeaways**
+
+- Car-following models describe a driver's acceleration as a delayed
+  response to the relative speed of the vehicle ahead: $a_n(t+T) = \lambda
+  [v_{n-1}(t) - v_n(t)]$.
+- `deSolve::ode()` can simulate this directly by evaluating the leader's
+  speed profile at $t - T$.
+- The sensitivity coefficient $\lambda$ can be recovered from trajectory
+  data with ordinary least squares — real car-following models are
+  calibrated exactly this way.
+- Overly strong or delayed responses ($\lambda T$ too large) cause
+  oscillation in a single follower, which is the microscopic seed of the
+  macroscopic stop-and-go waves in later chapters.
+:::

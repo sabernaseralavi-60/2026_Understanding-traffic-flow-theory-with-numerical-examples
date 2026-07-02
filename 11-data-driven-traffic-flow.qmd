@@ -1,0 +1,238 @@
+# Data-Driven Traffic Flow {#sec-data-driven-traffic-flow}
+
+```{r}
+#| label: setup-ch11
+#| include: false
+library(tidyverse)
+library(tidymodels)
+source("R/theme_traffic.R")
+```
+
+Every model in this book so far has been *mechanistic*: we proposed a
+reason for a pattern — drivers respond to relative speed, traffic conserves
+like a fluid, queues drain at a fixed rate — and derived consequences from
+it. Machine learning inverts this: instead of positing a mechanism, it
+learns a flexible relationship directly from examples. This closing chapter
+is a short, honest look at where that fits into traffic flow theory — as a
+complement to everything before it, not a replacement.
+
+## The forecasting problem
+
+The most mature application of data-driven methods in this field is
+**short-term forecasting**: given recent flow measurements, predict flow a
+few minutes into the future. Notice what the natural predictors are — the
+current flow, a few recent lagged values, the time of day — and notice that
+every one of them is a quantity this book has spent eleven chapters
+building intuition for. Data-driven traffic flow doesn't discover new
+variables; it learns how to weigh the ones traffic theory already told you
+mattered.
+
+::: {.callout-note title="📊 Worked Example 11.1 — Forecasting Flow 15 Minutes Ahead"}
+We simulate a full day of 5-minute flow measurements with a realistic
+double-peaked (morning and evening rush) pattern plus autocorrelated noise:
+
+```{r}
+#| label: fig-simulated-day
+#| fig-cap: "One simulated day of 5-minute flow measurements: a double-peaked commute pattern plus realistic noise."
+set.seed(31)
+times_min <- seq(0, 24 * 60 - 5, by = 5)
+n <- length(times_min)
+
+diurnal <- function(t_min) {
+  hour <- t_min / 60
+  am_peak <- 1800 * exp(-((hour - 8)^2) / (2 * 1.2^2))
+  pm_peak <- 2200 * exp(-((hour - 17.5)^2) / (2 * 1.5^2))
+  300 + am_peak + pm_peak
+}
+
+noise <- numeric(n)
+noise[1] <- rnorm(1, 0, 50)
+for (i in 2:n) noise[i] <- 0.7 * noise[i - 1] + rnorm(1, 0, 50)
+
+traffic_day <- tibble(
+  t_min = times_min,
+  flow_veh_hr = pmax(diurnal(times_min) + noise, 20)
+)
+
+ggplot(traffic_day, aes(t_min / 60, flow_veh_hr)) +
+  geom_line(color = traffic_palette[["teal"]]) +
+  labs(title = "A Simulated Day of Freeway Flow",
+       x = "Hour of day", y = "Flow (veh/h)")
+```
+
+We build a handful of features any traffic engineer would recognize — the
+current flow, two lagged values, and the hour of day — and fit a plain
+linear regression using `tidymodels`, splitting the day **chronologically**
+(train on the first 70% of the day, test on the last 30%) rather than
+randomly:
+
+```{r}
+#| label: forecast-model
+horizon <- 3 # steps of 5 min = 15-minute-ahead forecast
+
+lags <- traffic_day |>
+  mutate(
+    current_flow = flow_veh_hr,
+    lag_5min = lag(flow_veh_hr, 1),
+    lag_10min = lag(flow_veh_hr, 2),
+    hour_of_day = t_min / 60,
+    target = lead(flow_veh_hr, horizon),
+    target_time_min = t_min + horizon * 5
+  ) |>
+  drop_na()
+
+split_idx <- floor(0.7 * nrow(lags))
+train <- lags[1:split_idx, ]
+test <- lags[(split_idx + 1):nrow(lags), ]
+
+forecast_formula <- target ~
+  current_flow + lag_5min + lag_10min + hour_of_day
+
+lm_workflow <- workflow() |>
+  add_recipe(recipe(forecast_formula, data = train)) |>
+  add_model(linear_reg() |> set_engine("lm")) |>
+  fit(data = train)
+
+test_preds <- test |>
+  bind_cols(predict(lm_workflow, new_data = test) |> rename(pred = .pred))
+
+rmse_model <- sqrt(mean((test_preds$target - test_preds$pred)^2))
+rmse_naive <- sqrt(mean((test_preds$target - test_preds$current_flow)^2))
+
+tibble(
+  method = c("Linear regression (lags + hour)",
+             "Naive persistence (\"still what it is now\")"),
+  rmse_veh_hr = round(c(rmse_model, rmse_naive), 1)
+)
+```
+
+```{r}
+#| label: fig-forecast-comparison
+#| fig-cap: "The test period: actual flow (grey), the linear model's 15-minute-ahead forecast (orange), and naive persistence (teal dashed) -- 'whatever flow is right now, predict the same 15 minutes from now.'"
+fog <- traffic_palette[["fog"]]
+orange <- traffic_palette[["safety_orange"]]
+teal <- traffic_palette[["teal"]]
+asphalt <- traffic_palette[["asphalt"]]
+train_end_hr <- train$t_min[nrow(train)] / 60
+
+ggplot() +
+  geom_line(data = traffic_day, aes(t_min / 60, flow_veh_hr),
+            color = fog, linewidth = 0.8) +
+  geom_line(data = test_preds, aes(target_time_min / 60, pred),
+            color = orange, linewidth = 1) +
+  geom_line(data = test_preds, aes(target_time_min / 60, current_flow),
+            color = teal, linewidth = 0.8, linetype = "22") +
+  geom_vline(xintercept = train_end_hr, linetype = "dashed",
+             color = asphalt, alpha = 0.4) +
+  annotate("text", x = train_end_hr, y = 300, label = "  train | test",
+           hjust = 0, size = 3.2, color = asphalt) +
+  labs(title = "15-Minute-Ahead Flow Forecast on the Test Period",
+       x = "Hour of day", y = "Flow (veh/h)")
+```
+:::
+
+::: {.callout-tip title="🛣️ Practical Insight"}
+Look closely at the numbers: the naive persistence baseline
+(`r round(rmse_naive,1)` veh/h RMSE) does about as well as — here, even
+slightly *better* than — the fitted linear model
+(`r round(rmse_model,1)` veh/h RMSE). This is not a mistake in the example;
+it's a genuine, well-documented finding in short-term traffic forecasting.
+Traffic doesn't usually change much in 15 minutes, so "predict no change"
+is a strong baseline, and a forecasting model earns its complexity only if
+it can beat that baseline by a meaningful margin. Always compare a
+data-driven model against the simplest reasonable baseline before trusting
+that its added complexity is buying you anything.
+:::
+
+::: {.callout-important title="⚠️ Common Pitfall"}
+The training/test split above is **chronological on purpose**: train on
+earlier time, test on later time. Randomly shuffling rows before splitting
+— standard practice for most machine-learning problems — would let rows
+from *after* a test point end up in the training set, silently leaking
+future information into the model (since lagged and target values from
+nearby times are highly correlated). Time series forecasting almost always
+needs a chronological split; treating it like an ordinary tabular ML
+problem is one of the most common and hardest-to-notice mistakes in
+applied traffic forecasting.
+:::
+
+## Where the two approaches actually meet
+
+Data-driven methods excel exactly where the mechanism is too complicated to
+write down — city-wide congestion propagation across thousands of
+interacting links, for instance. But they are only as good as the patterns
+in their training data, which means they struggle precisely with the
+events that don't recur: a first-of-its-kind crash, a one-off closure, a
+storm nobody has seen the like of. Those are exactly the situations
+@sec-waves-in-the-stream and @sec-when-traffic-stops were built for —
+causal, mechanistic reasoning that works from first principles, on a
+scenario the model may never have seen before. Neither approach makes the
+other obsolete; a mature traffic analysis toolkit, in practice, uses
+mechanistic theory to understand *why*, and data-driven methods to predict
+*what*, and treats disagreement between the two as a signal worth
+investigating rather than an error to paper over.
+
+::: {.callout-caution title="🧪 Try It Yourself"}
+Change `horizon` from 3 (15 minutes ahead) to 1 (5 minutes ahead) and
+re-run the comparison. Does the linear model's advantage over naive
+persistence grow or shrink at the shorter horizon? Why might that be?
+
+::: {.callout-note title="Solution" collapse="true"}
+```{r}
+#| label: try-it-ch11
+horizon_short <- 1
+
+lags_short <- traffic_day |>
+  mutate(
+    current_flow = flow_veh_hr,
+    lag_5min = lag(flow_veh_hr, 1),
+    lag_10min = lag(flow_veh_hr, 2),
+    hour_of_day = t_min / 60,
+    target = lead(flow_veh_hr, horizon_short)
+  ) |>
+  drop_na()
+
+split_idx_s <- floor(0.7 * nrow(lags_short))
+train_s <- lags_short[1:split_idx_s, ]
+test_s <- lags_short[(split_idx_s + 1):nrow(lags_short), ]
+
+fit_s <- workflow() |>
+  add_recipe(recipe(forecast_formula, data = train_s)) |>
+  add_model(linear_reg() |> set_engine("lm")) |>
+  fit(data = train_s)
+
+pred_s <- predict(fit_s, new_data = test_s)$.pred
+resid_naive_s <- test_s$target - test_s$current_flow
+rmse_model_s <- sqrt(mean((test_s$target - pred_s)^2))
+rmse_naive_s <- sqrt(mean(resid_naive_s^2))
+
+tibble(
+  horizon_min = c(5, 15),
+  rmse_model = round(c(rmse_model_s, rmse_model), 1),
+  rmse_naive = round(c(rmse_naive_s, rmse_naive), 1)
+)
+```
+At the shorter, 5-minute horizon, both methods get noticeably more
+accurate, and the gap between them shrinks further — over such a short
+window there's even less genuine change for the extra features to help
+predict. The value of using more than "predict no change" grows with the
+forecast horizon, not shrinks, because more can genuinely happen in 15
+minutes than in 5.
+:::
+:::
+
+::: {.takeaways}
+**Key Takeaways**
+
+- Data-driven traffic forecasting uses exactly the variables classical
+  theory identifies (flow, recent history, time of day) as features, rather
+  than discovering new ones.
+- Always benchmark against a naive baseline (like persistence) — in
+  short-term traffic forecasting, it's a genuinely strong one.
+- Time series train/test splits must be chronological, not random, to
+  avoid leaking future information into training.
+- Mechanistic theory and data-driven forecasting are complementary: theory
+  explains recurring causal patterns from first principles; data-driven
+  models are strongest exactly where recurring patterns dominate, and
+  weakest on the novel disruptions theory was built to reason about.
+:::

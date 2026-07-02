@@ -1,0 +1,201 @@
+# From Individuals to Streams {#sec-individuals-to-streams}
+
+```{r}
+#| label: setup-ch5
+#| include: false
+library(tidyverse)
+library(patchwork)
+source("R/theme_traffic.R")
+```
+
+One following vehicle, reacting smoothly to a braking leader, felt entirely
+reasonable in the last chapter. This chapter asks a more unsettling
+question: what happens when you chain *many* such vehicles together, each
+reacting to the one ahead of it? Does a small, brief brake tap from the
+lead vehicle stay small as it passes backward through the platoon — or does
+it grow?
+
+## Chaining followers together
+
+We reuse the same stimulus-response idea from @sec-chasing-the-car-ahead —
+$a_n(t+T) = \lambda[v_{n-1}(t) - v_n(t)]$ — but now apply it to a whole line
+of vehicles, and this time we take its delay seriously in a way the last
+chapter's single-follower demo glossed over. Read the equation carefully:
+the response *at* $t+T$ depends on the relative speed *as it was* at $t$ —
+and that relative speed involves the follower's *own* speed at that same
+earlier instant, not its speed right now. A driver's sense of "how fast am
+I closing in on the car ahead" is itself a perception that lags reality by
+about a reaction time. Chaining vehicles together, each one's delayed
+self-referential feedback compounding into the next, is exactly the
+mechanism that can turn a small disturbance into a growing one. We'll
+simulate the platoon with an explicit, easy-to-follow discrete-time loop
+rather than an ODE solver — transparent about exactly how that delay is
+implemented.
+
+```{r}
+#| label: platoon-simulation-function
+simulate_platoon <- function(lambda, T_react, n_followers = 9,
+                              dt = 0.1, t_max = 90,
+                              v_free = 25, brake_to = 15) {
+  t_seq <- seq(0, t_max, by = dt)
+  n_steps <- length(t_seq)
+  lag_steps <- max(round(T_react / dt), 1)
+
+  lead_keyframes <- tibble(
+    t = c(0, 10, 12, 16, 20, t_max),
+    v = c(v_free, v_free, brake_to, brake_to, v_free, v_free)
+  )
+  v_lead <- approx(
+    lead_keyframes$t, lead_keyframes$v, xout = t_seq, rule = 2
+  )$y
+
+  V <- matrix(v_free, nrow = n_steps, ncol = n_followers + 1)
+  V[, 1] <- v_lead
+
+  for (i in 2:n_steps) {
+    lag_idx <- max(i - 1 - lag_steps, 1)
+    for (j in 2:(n_followers + 1)) {
+      # Both the leader's and the follower's OWN speed are read at the
+      # delayed instant -- the delayed self-feedback that makes chains of
+      # these vehicles capable of amplifying a disturbance.
+      stimulus <- V[lag_idx, j - 1] - V[lag_idx, j]
+      V[i, j] <- V[i - 1, j] + dt * lambda * stimulus
+    }
+  }
+
+  colnames(V) <- paste0("vehicle_", 0:n_followers)
+  as_tibble(V) |>
+    mutate(t = t_seq) |>
+    pivot_longer(-t, names_to = "vehicle", values_to = "speed_ms",
+                 names_prefix = "vehicle_", names_transform = as.integer)
+}
+```
+
+::: {.callout-note title="📊 Worked Example 5.1 — Calm Drivers vs. Aggressive Drivers"}
+We simulate the same 10-vehicle platoon and the same brief leader braking
+event twice, with the same 1-second reaction time both times, but two
+different sensitivity coefficients: a "calm" platoon that responds gently
+($\lambda = 0.3$) and an "aggressive" one that responds sharply
+($\lambda = 0.6$).
+
+```{r}
+#| label: fig-platoon-comparison
+#| fig-cap: "Speed of every vehicle in a 10-vehicle platoon (vehicle 0 = the leader) after a brief braking event. Top: gentle response stays bounded and damps out. Bottom: sharper response amplifies into growing stop-and-go oscillation as it propagates backward through the platoon."
+calm <- simulate_platoon(lambda = 0.3, T_react = 1.0) |>
+  mutate(scenario = "Calm drivers (lambda = 0.3, lambda*T = 0.3)")
+aggressive <- simulate_platoon(lambda = 0.6, T_react = 1.0) |>
+  mutate(scenario = "Aggressive drivers (lambda = 0.6, lambda*T = 0.6)")
+
+both <- bind_rows(calm, aggressive) |>
+  mutate(scenario = fct_inorder(scenario))
+
+ggplot(both, aes(t, speed_ms * 3.6, group = vehicle, color = vehicle)) +
+  geom_line(linewidth = 0.6) +
+  scale_color_traffic_c(name = "Position in platoon\n(0 = leader)") +
+  facet_wrap(~scenario, ncol = 1) +
+  labs(x = "Time (s)", y = "Speed (km/h)")
+```
+
+The calm platoon's speed traces stay close together and settle down almost
+as quickly as the leader does. The aggressive platoon tells a completely
+different story: each successive follower overshoots the one ahead of it a
+little more, and by the back of a 10-vehicle line, a single 4-second brake
+tap from the leader has become a full stop-and-go oscillation — with
+*nobody* upstream having done anything unusually dangerous. This is
+**string instability**: locally reasonable behavior, compounding into
+globally unreasonable behavior.
+:::
+
+::: {.callout-tip title="🛣️ Practical Insight"}
+For this simple linear car-following model, there's a known threshold: the
+platoon is string-stable if $\lambda T \le 0.5$ and string-unstable if
+$\lambda T > 0.5$ (a classical result due to Chandler, Herman, and Montroll,
+1958). Our "calm" scenario has $\lambda T = 0.3$; our "aggressive" one has
+$\lambda T = 0.6$ — on either side of the boundary, which is exactly why the
+two panels look so different.
+:::
+
+## Quantifying the amplification
+
+::: {.callout-note title="📊 Worked Example 5.2 — How Far Back Does It Take to Notice?"}
+Rather than eyeballing the figure, we can measure amplification directly:
+for each vehicle, find the lowest speed it reached during the disturbance,
+and see how that "trough" changes as you move backward through the platoon.
+
+```{r}
+#| label: fig-amplitude-by-position
+#| fig-cap: "Minimum speed reached by each vehicle in the platoon, by position. A flat or rising line means the disturbance damps out; a falling line means it amplifies."
+trough_by_vehicle <- both |>
+  group_by(scenario, vehicle) |>
+  summarise(min_speed_kmh = min(speed_ms) * 3.6, .groups = "drop")
+
+ggplot(trough_by_vehicle, aes(vehicle, min_speed_kmh, color = scenario)) +
+  geom_line(linewidth = 1) +
+  geom_point(size = 2) +
+  scale_color_manual(
+    values = unname(traffic_palette[c("teal", "safety_orange")])
+  ) +
+  labs(
+    x = "Position in platoon (0 = leader)",
+    y = "Minimum speed reached (km/h)", color = NULL
+  )
+```
+
+For the calm platoon, the minimum speed reached is roughly the same for
+every vehicle — the disturbance neither grows nor shrinks much. For the
+aggressive platoon, each vehicle further back reaches a *lower* minimum
+speed than the one ahead of it: the disturbance is compounding, vehicle by
+vehicle, exactly as the string-instability condition predicts.
+:::
+
+::: {.callout-important title="⚠️ Common Pitfall"}
+It is tempting to assume that if every individual driver's behavior looks
+sensible in isolation, the traffic stream they collectively create must
+also behave sensibly. Worked Example 5.1 is a direct counterexample: every
+single vehicle is following the *exact same*, individually reasonable rule.
+The instability is a property of the *chain*, not of any one driver — which
+is precisely why "phantom traffic jams," with no crash, no lane closure,
+and no visible cause, are a real and well-studied phenomenon.
+:::
+
+::: {.callout-caution title="🧪 Try It Yourself"}
+Run `simulate_platoon()` with $\lambda = 0.5$ and $T = 1.0$ — exactly on the
+$\lambda T = 0.5$ stability boundary. Plot the result and describe, in a
+sentence, what "marginally stable" looks like compared to the two scenarios
+above.
+
+::: {.callout-note title="Solution" collapse="true"}
+```{r}
+#| label: try-it-ch5
+#| fig-cap: "The marginal case, lambda*T = 0.5: oscillations neither grow nor decay noticeably from vehicle to vehicle."
+boundary <- simulate_platoon(lambda = 0.5, T_react = 1.0)
+
+ggplot(boundary,
+       aes(t, speed_ms * 3.6,
+           group = vehicle, color = vehicle)) +
+  geom_line(linewidth = 0.6) +
+  scale_color_traffic_c(name = "Position in platoon") +
+  labs(
+    title = "lambda*T = 0.5 (marginal stability)",
+    x = "Time (s)", y = "Speed (km/h)"
+  )
+```
+At the boundary, the oscillation amplitude stays roughly constant from
+vehicle to vehicle — it neither visibly grows (like the aggressive case)
+nor visibly shrinks (like the calm case). Real platoons rarely sit exactly
+on this knife's edge, which is why traffic streams tend to clearly show one
+behavior or the other.
+:::
+:::
+
+::: {.takeaways}
+**Key Takeaways**
+
+- Chaining identical, individually reasonable car-following rules across
+  many vehicles can produce collective behavior — stop-and-go waves — that
+  no single driver "intended."
+- For the simple linear car-following model, the platoon is string-stable
+  when $\lambda T \le 0.5$ and unstable when $\lambda T > 0.5$.
+- This is the microscopic origin of a macroscopic phenomenon; the next Part
+  treats that same phenomenon directly from the fluid-flow point of view.
+:::

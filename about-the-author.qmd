@@ -1,0 +1,51 @@
+# About the Author {.unnumbered}
+
+::: {layout="[30,70]"}
+
+![](images/author.jpg){fig-alt="Portrait of Seyed Saber Naseralavi"}
+
+**Seyed Saber Naseralavi**, Ph.D., is a faculty member in the Department of
+Civil Engineering at Shahid Bahonar University of Kerman, Iran, where he
+teaches and researches transportation and traffic engineering.
+
+:::
+
+He holds a Ph.D. in Civil Engineering (Highway and Transportation
+Engineering) from Tarbiat Modares University (2011), a M.Sc. in the same
+field from Iran University of Science and Technology (2006), and a B.Sc. in
+Civil Engineering from Shahid Bahonar University of Kerman (2004).
+
+His research sits squarely inside the subject of this book: he has spent
+much of his career working on **car-following behavior**, traffic
+micro-simulation, surrogate safety measures, and macroscopic queuing
+models — including a doctoral and post-doctoral research line on
+time-to-collision indicators, car-following model calibration using
+differential equations, and cellular-automata-based micro-simulation of
+traffic flow. More recently, his work has expanded into applying machine
+learning — regression, classification, and deep learning — to traffic
+safety, crash-severity modeling, and short-term traffic forecasting, which
+is the bridge this book tries to build in its closing chapter.
+
+He is the author or co-author of more than 50 peer-reviewed journal papers
+and over 70 conference papers on traffic flow, road safety, pavement
+engineering, and transportation planning, and has supervised dozens of
+graduate theses on related topics. He has also translated several major
+English-language transportation engineering textbooks into Persian,
+including *Traffic Flow Fundamentals* (May, 1990) — a book in exactly the
+tradition this one continues — as well as *Transportation Infrastructure
+Engineering* (Hoel, Garber & Sadek), *Pavement Design and Materials*
+(Papagiannakis & Masad), and *Observational Before-After Studies in Road
+Safety* (Hauer).
+
+Alongside his research, he teaches courses ranging from Traffic Engineering
+and Highway Geometric Design to Data Mining and Machine Learning in Civil
+Engineering, and has run workshops specifically on **reproducible research
+with RStudio and Quarto** and on machine learning in R using the
+`tidyverse`/`tidymodels` ecosystem — the same toolchain used to write and
+build this book.
+
+He can be reached at **saber.naseralavi\@gmail.com** or
+**saber_naseralavi\@uk.ac.ir**. His full curriculum vitae, including a
+complete publication list, is available in this book's
+[GitHub repository](https://github.com/sabernaseralavi-60/2026_Understanding-traffic-flow-theory-with-numerical-examples)
+as [`files/CV_Saber.pdf`](files/CV_Saber.pdf).

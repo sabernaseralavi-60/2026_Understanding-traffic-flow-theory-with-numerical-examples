@@ -1,0 +1,123 @@
+/*-- scss:defaults --*/
+
+$asphalt:        #23262B;
+$teal:           #0E7C86;
+$amber:          #F2A900;
+$safety-orange:  #E8543D;
+$slate:          #5C6670;
+$fog:            #B9C0C6;
+$paper:          #FBFAF7;
+$paper-raised:   #FFFFFF;
+
+$body-bg:        $paper;
+$body-color:     #24272C;
+$link-color:     $teal;
+$selection-bg:   rgba($amber, .35);
+
+$navbar-bg:      $asphalt;
+$navbar-fg:      #F1EFE9;
+$navbar-hl:      $amber;
+
+$sidebar-bg:     #F1EFE8;
+$sidebar-fg:     $asphalt;
+
+$font-family-sans-serif: "Source Sans 3", "Segoe UI", Helvetica, Arial, sans-serif;
+$font-family-monospace: "Fira Code", "Cascadia Code", Consolas, monospace;
+$font-family-serif: "Source Serif 4", Georgia, serif;
+
+$headings-font-family: $font-family-serif;
+$headings-color: $asphalt;
+
+$code-bg: #F1EFE8;
+$code-color: #9C3A0F;
+
+$toc-color: $teal;
+$toc-active-border: $amber;
+
+/*-- scss:rules --*/
+
+body { letter-spacing: 0.1px; }
+
+h1, h2, h3 {
+  font-weight: 700;
+}
+
+h1.title {
+  color: $asphalt;
+}
+
+#title-block-header {
+  border-bottom: 4px solid $amber;
+  padding-bottom: 1.2rem;
+  margin-bottom: 2rem;
+}
+
+.chapter-number {
+  color: $safety-orange;
+}
+
+::selection { background: $selection-bg; }
+
+/* ---- Callouts: give every kind a distinct road-themed identity ---- */
+
+div.callout {
+  border-radius: 6px;
+  box-shadow: 0 1px 3px rgba(0,0,0,.08);
+}
+
+div.callout-note {
+  border-left-color: $teal;
+}
+div.callout-note .callout-header {
+  background-color: rgba($teal, .12);
+  color: darken($teal, 10%);
+}
+
+div.callout-tip {
+  border-left-color: $amber;
+}
+div.callout-tip .callout-header {
+  background-color: rgba($amber, .16);
+  color: #7A5600;
+}
+
+div.callout-important {
+  border-left-color: $safety-orange;
+}
+div.callout-important .callout-header {
+  background-color: rgba($safety-orange, .14);
+  color: #9C3A0F;
+}
+
+div.callout-caution {
+  border-left-color: $asphalt;
+}
+div.callout-caution .callout-header {
+  background-color: rgba($asphalt, .08);
+  color: $asphalt;
+}
+
+div.callout-warning {
+  border-left-color: #C99A00;
+}
+
+/* code blocks */
+pre.sourceCode {
+  border-radius: 6px;
+  border: 1px solid #E4E1DA;
+}
+
+/* key-takeaways custom div (used via ::: {.takeaways}) */
+.takeaways {
+  background: linear-gradient(135deg, rgba($teal,.08), rgba($amber,.08));
+  border: 1px solid rgba($asphalt, .12);
+  border-radius: 8px;
+  padding: 1rem 1.25rem;
+  margin: 1.5rem 0;
+}
+.takeaways > :first-child { margin-top: 0; }
+.takeaways > :last-child { margin-bottom: 0; }
+
+.sidebar-title {
+  color: $asphalt;
+}

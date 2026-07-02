@@ -1,0 +1,23 @@
+.quarto/
+_book/
+_freeze/
+*_files/
+.Rproj.user/
+.Rhistory
+.RData
+.Ruserdata
+*.rds
+/.luarc.json
+Thumbs.db
+.DS_Store
+~$*.docx
+
+/.quarto/
+**/*.quarto_ipynb
+
+# Reference/working materials kept locally, not part of the published book repo
+# (the CV and author photo actually used by the book are the copies under files/ and images/)
+/1988_Introduction to the Theory of Traffic Flow.pdf
+/توضیحات.docx
+/CV_Saber.pdf
+/2991692650.jpg

@@ -1,0 +1,219 @@
+# The Three Numbers That Describe Traffic {#sec-three-numbers}
+
+```{r}
+#| label: setup-ch2
+#| include: false
+library(tidyverse)
+source("R/theme_traffic.R")
+```
+
+If you had to describe the state of traffic on a road using only three
+numbers, which three would you choose? Traffic engineers settled on this
+question a long time ago, and the answer — **flow**, **density**, and
+**speed** — turns out to be enough to build an entire theory on.
+
+## Flow: how many vehicles, per hour
+
+**Flow**, usually written $q$, is the number of vehicles passing a fixed
+point per unit time, expressed as a rate — typically vehicles per hour
+(veh/h). You already computed one in @sec-why-traffic-flow-theory: a
+30-second count, multiplied by 120, becomes an hourly flow rate. Flow is
+what a single loop detector, camera, or person with a clicker most directly
+measures.
+
+## Density: how many vehicles, per kilometre
+
+**Density**, usually written $k$, is the number of vehicles occupying a
+given length of road at a single instant, expressed per unit distance —
+typically vehicles per kilometre (veh/km), often per lane. Density is
+fundamentally a *snapshot* quantity: you cannot measure it by standing at
+one point and watching vehicles go by, because it requires knowing how many
+vehicles are spread out over a *stretch* of road *right now*. The natural
+way to measure it is a photograph (historically, an aerial photograph; today,
+often a drone or a satellite/camera feed).
+
+## Speed: which average?
+
+**Speed**, $v$, is the one variable you'd think needs no introduction — until
+@sec-why-traffic-flow-theory showed you that "the average speed" is
+ambiguous. The value that belongs in traffic flow theory is the
+**space-mean speed**: the harmonic mean of the speeds of all vehicles
+occupying a section of road at an instant. It's called "space-mean" because
+it is the natural average to compute from a spatial snapshot — exactly the
+same kind of snapshot that gives you density.
+
+## The identity that ties them together
+
+These three quantities are not independent. They satisfy one of the most
+useful equations in all of transportation engineering:
+
+$$
+q = k \, v
+$$
+
+**Flow equals density times space-mean speed.** It looks almost too simple
+to be useful, but it is the engine behind nearly everything in this book.
+Notice the units work out: $(\text{veh/km}) \times (\text{km/h}) =
+\text{veh/h}$.
+
+::: {.callout-tip title="🛣️ Practical Insight"}
+Think of $q = kv$ the way you'd think of "distance = speed × time" — it's
+not a model you calibrate, it's an accounting identity that's always true
+by definition, as long as $v$ is the *space-mean* speed. It lets you infer
+the one quantity you didn't measure directly from the two you did.
+:::
+
+::: {.callout-note title="📊 Worked Example 2.1 — From a Single Photo to All Three Numbers"}
+Suppose a drone photographs one kilometre of a single freeway lane and
+captures the position and instantaneous speed of every vehicle on it:
+
+```{r}
+#| label: fig-snapshot
+#| fig-cap: "A single-instant snapshot of one kilometre of freeway. Density counts the dots; speed averages their colors; flow cannot be read off this picture at all."
+set.seed(1)
+n_veh <- 25
+road_km <- 1
+
+snapshot <- tibble(
+  position_km = sort(runif(n_veh, 0, road_km)),
+  speed_kmh = pmin(pmax(rnorm(n_veh, mean = 70, sd = 18), 20), 110)
+)
+
+ggplot(snapshot, aes(position_km, 0, color = speed_kmh)) +
+  geom_point(size = 5) +
+  scale_color_traffic_c(name = "Speed (km/h)") +
+  scale_y_continuous(breaks = NULL, limits = c(-1, 1)) +
+  labs(
+    title = "A Snapshot of One Kilometre of Freeway",
+    subtitle = paste(n_veh, "vehicles in a single aerial photo, one lane"),
+    x = "Position along the road (km)",
+    y = NULL
+  )
+```
+
+From this single photo we can read off density immediately — just count the
+dots and divide by the length photographed:
+
+```{r}
+#| label: density-from-snapshot
+k <- n_veh / road_km
+k
+```
+
+And because the photo also recorded each vehicle's instantaneous speed, we
+can compute the space-mean speed:
+
+```{r}
+#| label: speed-from-snapshot
+v_space_mean <- n_veh / sum(1 / snapshot$speed_kmh)
+v_space_mean
+```
+
+But notice what we *cannot* do: read flow directly off this picture. A
+single photograph has no time dimension, and flow is fundamentally a rate.
+The only way to get it is through the identity:
+
+```{r}
+#| label: flow-from-identity
+q <- k * v_space_mean
+q
+```
+
+This snapshot of freeway carries roughly **`r round(q)` vehicles per
+hour** through that lane — a number we derived without ever timing a single
+vehicle.
+:::
+
+::: {.callout-important title="⚠️ Common Pitfall"}
+"The road looks busy" can mean two very different things, and mixing them
+up leads to bad predictions. High **density** with low **speed** — bumper
+to bumper, barely moving — can actually correspond to *low* flow, because
+$q = kv$ and $v$ has collapsed. Meanwhile, moderate density at high speed
+can carry far more vehicles per hour. A road that "looks" the most
+congested (visually dense) is not necessarily the one moving the most
+traffic; it may be moving the least.
+:::
+
+## Measuring density without a photograph
+
+Aerial photos are expensive and rare. In practice, almost all continuous
+traffic data comes from point sensors — loop detectors buried in the
+pavement — which measure flow directly (they count vehicles) and something
+called **occupancy**: the fraction of time the detector is covered by a
+vehicle. Occupancy turns out to be a disguised way of measuring density.
+
+Here's the derivation, briefly: each vehicle covers the detector for a time
+equal to (effective length) $\div$ (its speed), where the "effective
+length" includes both the vehicle and the detector's own sensing zone.
+Summed over an observation period and divided by that period, this works
+out to:
+
+$$
+\text{Occupancy} = k \cdot L_{\text{eff}}
+$$
+
+where $L_{\text{eff}}$ is the effective length in the same distance units as
+$1/k$. Rearranged, this gives density directly from a quantity every
+commercial loop detector already reports:
+
+$$
+k = \frac{\text{Occupancy}}{L_{\text{eff}}}
+$$
+
+::: {.callout-note title="📊 Worked Example 2.2 — Density from Occupancy"}
+A loop detector reports 18% occupancy over a one-minute interval. The
+average effective vehicle length (vehicle length plus the detector's
+sensing zone) at this site is 6.1 metres.
+
+```{r}
+#| label: density-from-occupancy
+occupancy <- 0.18
+L_eff_m <- 6.1
+
+k_veh_per_km <- (occupancy * 1000) / L_eff_m
+k_veh_per_km
+```
+
+That single occupancy reading corresponds to a density of about
+**`r round(k_veh_per_km, 1)` vehicles per kilometre** — no aerial photo
+required.
+:::
+
+::: {.callout-caution title="🧪 Try It Yourself"}
+A freeway lane carries a flow of 1,800 veh/h at a space-mean speed of
+72 km/h. Using $q = kv$, compute the density. Then suppose the same flow
+is later observed at a much lower speed of 24 km/h (a sign the road is
+nearing capacity) — compute the new density and compare.
+
+::: {.callout-note title="Solution" collapse="true"}
+```{r}
+#| label: try-it-ch2
+q1 <- 1800; v1 <- 72
+q2 <- 1800; v2 <- 24
+
+tibble(
+  scenario = c("Free-flowing", "Same flow, much slower"),
+  q_veh_per_hr = c(q1, q2),
+  v_kmh = c(v1, v2),
+  k_veh_per_km = round(c(q1 / v1, q2 / v2), 1)
+)
+```
+The same flow of 1,800 veh/h corresponds to a density three times higher
+once speed drops to 24 km/h — the same number of vehicles per hour is now
+packed three times more tightly onto the road. This is exactly the
+situation traffic approaching a bottleneck finds itself in, and it's the
+subject of @sec-fundamental-diagram.
+:::
+:::
+
+::: {.takeaways}
+**Key Takeaways**
+
+- Traffic is fully described, at a point in time and space, by three
+  numbers: flow $q$ (veh/h), density $k$ (veh/km), and space-mean speed $v$
+  (km/h), linked by $q = kv$.
+- Flow needs a time dimension to measure; density needs a space dimension;
+  you can always get the third from the other two via the identity.
+- Loop-detector "occupancy" is a practical, indirect way to measure density
+  from a single point, without ever photographing a stretch of road.
+:::

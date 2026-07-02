@@ -1,0 +1,250 @@
+# Waves in the Traffic Stream {#sec-waves-in-the-stream}
+
+```{r}
+#| label: setup-ch7
+#| include: false
+library(tidyverse)
+source("R/theme_traffic.R")
+```
+
+Here is the strangest true fact in this book: traffic congestion can travel
+*backward* — against the direction every vehicle in it is driving. You have
+felt this yourself if you've ever crept forward in a queue, watching brake
+lights ripple toward you from vehicles you haven't even reached yet. This
+chapter explains why, using a theory built by treating the traffic stream
+as a fluid.
+
+## Traffic as a conserved fluid
+
+Lighthill, Whitham, and Richards (1955–56) started from an idea borrowed
+directly from fluid dynamics: vehicles are neither created nor destroyed on
+a stretch of road without on/off-ramps, so flow and density must obey a
+**conservation law**. Combined with a fundamental diagram $q = Q(k)$ from
+@sec-fundamental-diagram, this implies that *information about a traffic
+state* — a particular density and flow — propagates through the stream at
+its own speed, called the **kinematic wave speed**, $dQ/dk$. Crucially,
+this is *not* the same as the speed of the vehicles themselves. Vehicles
+move at $v = q/k$; the pattern of congestion moves at $dQ/dk$, and for the
+parabolic Greenshields diagram, the two are only ever equal at $k=0$.
+
+## Shockwaves at a bottleneck
+
+When two distinct uniform traffic states meet — for example, free-flowing
+traffic arriving at a work zone that only has capacity for less than the
+approaching demand — the boundary between them is a **shockwave**, and it
+moves at a speed given by a simple ratio (a "jump condition," the same idea
+used for shockwaves in compressible fluids):
+
+$$
+u_{\text{shock}} = \frac{q_2 - q_1}{k_2 - k_1}
+$$
+
+where state 1 is upstream (before the boundary) and state 2 is downstream
+of it — or, as we'll use it here, the *approaching* state and the *queued*
+state.
+
+::: {.callout-note title="📊 Worked Example 7.1 — A Shockwave Forms at a Work Zone"}
+A freeway obeys the same Greenshields fundamental diagram we fit in
+@sec-fundamental-diagram: $v_f = 100$ km/h, $k_j = 140$ veh/km (so
+$q_{\max} = 3{,}500$ veh/h). Traffic is approaching at a comfortable
+$q_1 = 3{,}200$ veh/h. At $t=0$, a work zone begins, cutting the road's
+capacity to $q_2 = 2{,}400$ veh/h — less than what's arriving. A queue
+starts to form.
+
+```{r}
+#| label: shockwave-formation
+v_f <- 100
+k_j <- 140
+
+k_from_q <- function(q, v_f, k_j, branch = c("free", "congested")) {
+  branch <- match.arg(branch)
+  a <- v_f / k_j
+  disc <- v_f^2 - 4 * a * q
+  r1 <- (v_f - sqrt(disc)) / (2 * a)
+  r2 <- (v_f + sqrt(disc)) / (2 * a)
+  if (branch == "free") min(r1, r2) else max(r1, r2)
+}
+
+q1 <- 3200
+q2 <- 2400
+
+k1 <- k_from_q(q1, v_f, k_j, "free")       # approaching, free-flowing
+k2 <- k_from_q(q2, v_f, k_j, "congested")  # inside the queue
+
+v1 <- q1 / k1
+v2 <- q2 / k2
+u_shock <- (q2 - q1) / (k2 - k1)
+
+tibble(
+  state = c("Approaching (1)", "Queued (2)"),
+  q_veh_hr = c(q1, q2),
+  k_veh_km = round(c(k1, k2), 1),
+  v_kmh = round(c(v1, v2), 1)
+)
+```
+
+```{r}
+#| label: fig-shockwave-timespace
+#| fig-cap: "Time-space diagram of six vehicles approaching the work zone. Each drives at the free-flow speed (teal) until it crosses the shockwave (dashed orange) into the queue, then continues at the much slower queued speed."
+t_grid <- seq(0, 0.7, length.out = 200) # hours
+shock_line <- tibble(t_hr = t_grid, x_km = u_shock * t_grid)
+
+vehicle_starts <- tibble(
+  veh_id = factor(1:6), x0_km = seq(-2, -12, length.out = 6)
+)
+
+trajectories <- vehicle_starts |>
+  pmap_dfr(function(veh_id, x0_km) {
+    t_meet <- x0_km / (u_shock - v1)
+    x_meet <- x0_km + v1 * t_meet
+    t_seg1 <- seq(0, t_meet, length.out = 25)
+    t_seg2 <- seq(t_meet, 0.7, length.out = 25)
+    tibble(
+      veh_id = veh_id,
+      t_hr = c(t_seg1, t_seg2),
+      x_km = c(x0_km + v1 * t_seg1, x_meet + v2 * (t_seg2 - t_meet))
+    )
+  }) |>
+  filter(x_km <= 0) # stop each trajectory at the work zone
+
+teal <- traffic_palette[["teal"]]
+orange <- traffic_palette[["safety_orange"]]
+asphalt <- traffic_palette[["asphalt"]]
+
+ggplot() +
+  geom_line(data = trajectories, aes(t_hr * 60, x_km, group = veh_id),
+            color = teal, linewidth = 0.7) +
+  geom_line(data = shock_line, aes(t_hr * 60, x_km),
+            color = orange, linewidth = 1.2, linetype = "22") +
+  geom_hline(yintercept = 0, linetype = "dashed",
+             color = asphalt, alpha = 0.5) +
+  annotate("text", x = 42, y = 0.6, label = "work zone",
+           color = asphalt, hjust = 1, size = 3.3) +
+  labs(
+    title = "A Shockwave Growing Upstream of a Work Zone",
+    subtitle = paste0("Shockwave speed: ", round(u_shock, 1),
+                       " km/h (negative = moving upstream)"),
+    x = "Time since restriction began (min)",
+    y = "Position relative to work zone (km)"
+  )
+```
+
+The shockwave moves at **`r round(u_shock, 1)` km/h** — negative, meaning
+it propagates *upstream*, against the direction of travel. After 40
+minutes, the back of the queue has reached
+**`r round(abs(u_shock) * 40/60, 1)` km** behind the work zone: exactly the
+kind of "why is there a jam with no visible cause" queue you may have sat
+in, several kilometres from whatever actually caused it.
+:::
+
+::: {.callout-tip title="🛣️ Practical Insight"}
+The sign of $u_{\text{shock}}$ tells you which way the *pattern* moves, not
+which way vehicles move — vehicles in both states are still travelling
+forward (positive $v_1$, $v_2$ in our example). A negative shockwave speed
+specifically means the *boundary between the two states* creeps backward
+even though every vehicle inside both states is moving forward. That
+distinction — pattern speed versus vehicle speed — is the single most
+important idea in this chapter.
+:::
+
+## The recovery wave, and when the queue finally clears
+
+Once the work zone ends, the road's normal capacity returns, and vehicles
+at the front of the queue can discharge faster than they arrived. This
+creates a *second* shockwave — a recovery wave — between the still-queued
+traffic and the newly discharging traffic. Because it typically moves
+upstream faster than the original congestion-forming shock, it eventually
+catches up — and that moment is exactly when the queue fully dissipates.
+
+::: {.callout-note title="📊 Worked Example 7.2 — When Does the Queue Clear?"}
+The work zone lifts 40 minutes after it began, and the road returns to its
+full capacity, $q_3 = q_{\max} = 3{,}500$ veh/h at $k_3 = k_j/2$.
+
+```{r}
+#| label: fig-recovery-wave
+#| fig-cap: "The congestion-forming shockwave (orange) and the recovery shockwave (teal) that starts once the work zone lifts. Where they cross is exactly when and where the queue disappears."
+t_end_workzone_hr <- 40 / 60
+q3 <- v_f * k_j / 4
+k3 <- k_j / 2
+u_recovery <- (q3 - q2) / (k3 - k2)
+
+t_clear_hr <- (u_recovery * t_end_workzone_hr) / (u_recovery - u_shock)
+x_clear_km <- u_shock * t_clear_hr
+
+shock_A <- tibble(t_hr = seq(0, 1.4, length.out = 100)) |>
+  mutate(x_km = u_shock * t_hr, wave = "Congestion-forming shock")
+shock_B <- tibble(t_hr = seq(t_end_workzone_hr, 1.4, length.out = 100)) |>
+  mutate(
+    x_km = u_recovery * (t_hr - t_end_workzone_hr),
+    wave = "Recovery shock"
+  )
+
+ggplot(bind_rows(shock_A, shock_B), aes(t_hr * 60, x_km, color = wave)) +
+  geom_line(linewidth = 1.2) +
+  geom_point(aes(t_clear_hr * 60, x_clear_km), color = asphalt,
+             size = 3, inherit.aes = FALSE) +
+  scale_color_manual(
+    values = unname(traffic_palette[c("safety_orange", "teal")]),
+    name = NULL
+  ) +
+  labs(
+    title = "Two Shockwaves and the Moment the Queue Clears",
+    x = "Time since restriction began (min)",
+    y = "Position relative to work zone (km)"
+  )
+```
+
+The queue reaches a maximum extent of about
+**`r round(abs(x_clear_km), 1)` km** upstream before the recovery wave
+catches the congestion-forming wave, at **`r round(t_clear_hr * 60)`
+minutes** after the work zone began — about
+**`r round(t_clear_hr*60 - 40)` minutes after it actually lifted**. This is
+precisely the kind of question a shockwave analysis is built to answer:
+not just "is there a queue," but *how long, and until when*.
+:::
+
+::: {.callout-important title="⚠️ Common Pitfall"}
+It's tempting to compute a shockwave speed using two *arbitrary* points on
+a fundamental diagram. The formula only applies to the boundary between two
+genuinely distinct, internally uniform traffic states meeting at a specific
+place and time — not to two random observations that happen to differ.
+Mixing up which state is "1" and which is "2" (and therefore flipping the
+sign) is the most common way to get the direction of a shockwave backward.
+:::
+
+::: {.callout-caution title="🧪 Try It Yourself"}
+Using the same fundamental diagram ($v_f = 100$, $k_j = 140$), suppose a
+crash temporarily drops capacity to just $q_2 = 1{,}600$ veh/h while
+$3{,}000$ veh/h continues to arrive. Compute the new shockwave speed and
+compare it to the work-zone example above — which grows the queue faster?
+
+::: {.callout-note title="Solution" collapse="true"}
+```{r}
+#| label: try-it-ch7
+q1b <- 3000; q2b <- 1600
+k1b <- k_from_q(q1b, v_f, k_j, "free")
+k2b <- k_from_q(q2b, v_f, k_j, "congested")
+u_shock_b <- (q2b - q1b) / (k2b - k1b)
+round(u_shock_b, 1)
+```
+The crash's shockwave moves upstream at about
+**`r round(abs(u_shock_b),1)` km/h — noticeably faster** than the work
+zone's `r round(abs(u_shock), 1)` km/h. The bigger the gap between arriving
+demand and the (now much lower) capacity, the faster the back of the queue
+grows.
+:::
+:::
+
+::: {.takeaways}
+**Key Takeaways**
+
+- Traffic obeys a conservation law; combined with a fundamental diagram,
+  this means disturbances propagate through a stream at their own
+  "kinematic wave" speed, distinct from vehicle speed.
+- The boundary between two uniform traffic states moves at
+  $u_{\text{shock}} = (q_2-q_1)/(k_2-k_1)$ — often negative, meaning
+  congestion grows *backward* even though every vehicle moves forward.
+- A second, faster recovery shockwave forms once a bottleneck clears; the
+  moment it catches the first shockwave is exactly when the queue
+  dissipates.
+:::

@@ -1,0 +1,225 @@
+# The Fundamental Diagram {#sec-fundamental-diagram}
+
+```{r}
+#| label: setup-ch6
+#| include: false
+library(tidyverse)
+library(patchwork)
+source("R/theme_traffic.R")
+```
+
+We now zoom back out, past the single car and the platoon, to the entire
+stream — and return to the observation that opened this book: Greenshields'
+1934 discovery that speed and density are related by something close to a
+straight line. That single relationship, once you have it, hands you
+*everything*: through $q = kv$, a speed-density curve becomes a
+flow-density curve and a speed-flow curve for free, all three views of the
+same underlying **fundamental diagram**.
+
+## The Greenshields model
+
+The simplest and still most widely taught fundamental diagram model is
+linear:
+
+$$
+v = v_f \left(1 - \frac{k}{k_j}\right)
+$$
+
+Two parameters, each with an intuitive meaning: $v_f$, the **free-flow
+speed** (what vehicles do when the road is essentially empty, $k \to 0$),
+and $k_j$, the **jam density** (the density so high that traffic has
+stopped completely, $v \to 0$). Multiply through by $k$ (remember,
+$q = kv$) and you get the flow-density relationship for free:
+
+$$
+q = k v_f \left(1 - \frac{k}{k_j}\right)
+$$
+
+which is a downward-opening parabola in $k$ — flow rises, peaks, then
+*falls* as density keeps increasing. That peak is the road's **capacity**.
+
+::: {.callout-tip title="🛣️ Practical Insight"}
+Set the derivative $dq/dk$ to zero and you find the parabola peaks exactly
+at $k = k_j / 2$, giving a maximum flow — capacity — of $q_{\max} = v_f
+k_j / 4$. This is why "half the jam density" shows up so often in
+capacity-related rules of thumb: for the Greenshields model, it's not a
+coincidence, it's the vertex of a parabola.
+:::
+
+::: {.callout-note title="📊 Worked Example 6.1 — Fitting Greenshields' Model"}
+Suppose we've collected 150 site observations of density and the
+corresponding space-mean speed (in a real study, from paired loop
+detectors; here, simulated around a known "true" relationship, with
+realistic scatter):
+
+```{r}
+#| label: fig-greenshields-fit
+#| fig-cap: "Left: 150 simulated speed-density observations with a fitted Greenshields line. Right: the same fit, converted through q = kv into a flow-density parabola, with the capacity point marked."
+set.seed(21)
+v_f_true <- 100 # km/h
+k_j_true <- 140 # veh/km
+n_obs <- 150
+
+site_data <- tibble(
+  density_veh_km = runif(n_obs, 1, k_j_true - 1)
+) |>
+  mutate(
+    speed_true = v_f_true * (1 - density_veh_km / k_j_true),
+    speed_kmh = pmax(speed_true + rnorm(n_obs, 0, 6), 3)
+  )
+
+fit_gs <- lm(speed_kmh ~ density_veh_km, data = site_data)
+v_f_hat <- coef(fit_gs)[[1]]
+k_j_hat <- -v_f_hat / coef(fit_gs)[[2]]
+
+curve_data <- tibble(density_veh_km = seq(0, k_j_hat, length.out = 200)) |>
+  mutate(
+    speed_fit = v_f_hat * (1 - density_veh_km / k_j_hat),
+    flow_fit = density_veh_km * speed_fit
+  )
+
+capacity <- max(curve_data$flow_fit)
+k_at_capacity <- curve_data$density_veh_km[which.max(curve_data$flow_fit)]
+
+slate <- traffic_palette[["slate"]]
+teal <- traffic_palette[["teal"]]
+orange <- traffic_palette[["safety_orange"]]
+asphalt <- traffic_palette[["asphalt"]]
+
+p_sd <- ggplot() +
+  geom_point(data = site_data, aes(density_veh_km, speed_kmh),
+             color = slate, alpha = 0.5) +
+  geom_line(data = curve_data, aes(density_veh_km, speed_fit),
+            color = teal, linewidth = 1.1) +
+  labs(title = "Speed vs. Density", x = "Density (veh/km)",
+       y = "Space-mean speed (km/h)")
+
+p_qk <- ggplot() +
+  geom_line(data = curve_data, aes(density_veh_km, flow_fit),
+            color = orange, linewidth = 1.1) +
+  geom_point(aes(k_at_capacity, capacity), color = asphalt, size = 3) +
+  labs(title = "Implied Flow vs. Density", x = "Density (veh/km)",
+       y = "Flow (veh/h)")
+
+p_sd | p_qk
+```
+
+The fitted line recovers a free-flow speed of about
+**`r round(v_f_hat)` km/h** and a jam density of about
+**`r round(k_j_hat)` veh/km** — close to the values (100 km/h, 140 veh/km)
+the data were generated from. The right-hand panel shows what those two
+numbers imply about capacity: **`r round(capacity)` veh/h**, reached at a
+density of about `r round(k_at_capacity)` veh/km — right around $k_j/2$, as
+the theory predicts.
+:::
+
+## Two alternative shapes
+
+Greenshields' straight line is elegant but not the only reasonable choice,
+and real data often deviate from it — particularly near free-flow
+conditions and near the jam. Two classic alternatives:
+
+**Greenberg's model** (logarithmic): $v = v_m \ln(k_j / k)$ — tends to fit
+congested, near-capacity conditions well, but is undefined at $k=0$ (it
+predicts infinite speed for empty roads, a clear sign it's only meant to be
+used in the denser regime it was built for).
+
+**Underwood's model** (exponential): $v = v_f \, e^{-k/k_m}$ — tends to fit
+free-flow conditions well, approaching $v_f$ smoothly as $k \to 0$, but
+never actually reaches zero speed at any finite density.
+
+::: {.callout-note title="📊 Worked Example 6.2 — Comparing Three Models on the Same Data"}
+```{r}
+#| label: fig-model-comparison
+#| fig-cap: "Three classic fundamental-diagram models fit to the same 150 observations. Each was built with a different part of the density range in mind."
+fit_greenberg <- nls(speed_kmh ~ vm * log(kj / density_veh_km),
+  data = site_data, start = list(vm = 30, kj = 150)
+)
+fit_underwood <- nls(speed_kmh ~ vf * exp(-density_veh_km / km),
+  data = site_data, start = list(vf = 100, km = 60)
+)
+
+grid_k <- seq(2, k_j_hat - 1, length.out = 200)
+grid_newdata <- tibble(density_veh_km = grid_k)
+
+grid <- tibble(
+  density_veh_km = grid_k,
+  Greenshields = predict(fit_gs, newdata = grid_newdata),
+  Greenberg = predict(fit_greenberg, newdata = grid_newdata),
+  Underwood = predict(fit_underwood, newdata = grid_newdata)
+) |>
+  pivot_longer(-density_veh_km,
+               names_to = "model", values_to = "speed_kmh")
+
+rmse <- function(model) sqrt(mean(residuals(model)^2))
+rmse_table <- tibble(
+  model = c("Greenshields", "Greenberg", "Underwood"),
+  rmse_kmh = round(
+    c(rmse(fit_gs), rmse(fit_greenberg), rmse(fit_underwood)), 2
+  )
+)
+
+ggplot() +
+  geom_point(data = site_data, aes(density_veh_km, speed_kmh),
+             color = traffic_palette[["fog"]], alpha = 0.5) +
+  geom_line(data = grid, aes(density_veh_km, speed_kmh, color = model),
+            linewidth = 1) +
+  scale_color_traffic_d(name = NULL) +
+  labs(title = "Three Fundamental Diagram Models, One Dataset",
+       x = "Density (veh/km)", y = "Speed (km/h)")
+```
+
+```{r}
+#| label: tbl-rmse
+rmse_table
+```
+
+On data actually generated from a linear (Greenshields-style) relationship,
+unsurprisingly, Greenshields wins on overall fit error. But notice how
+close all three curves are through the *middle* of the density range — the
+real differences show up at the extremes, which is exactly where each
+model's assumptions do or don't apply.
+:::
+
+::: {.callout-important title="⚠️ Common Pitfall"}
+A fundamental diagram is a fitted *empirical* relationship for a specific
+site, lane configuration, and mix of vehicles and drivers — not a universal
+law of physics. Extrapolating a Greenshields fit beyond the density range
+it was calibrated on (for instance, predicting speeds for $k > k_j$) will
+happily return nonsense, like negative speeds. Always check that a
+prediction is being made inside the range the data actually covered.
+:::
+
+::: {.callout-caution title="🧪 Try It Yourself"}
+Using the fitted `v_f_hat` and `k_j_hat` from Worked Example 6.1, compute
+the capacity using the closed-form formula $q_{\max} = v_f k_j / 4$
+directly (without building the whole curve), and confirm it matches the
+`capacity` value found earlier by search.
+
+::: {.callout-note title="Solution" collapse="true"}
+```{r}
+#| label: try-it-ch6
+q_max_formula <- v_f_hat * k_j_hat / 4
+tibble(
+  from_formula = round(q_max_formula),
+  from_curve_search = round(capacity)
+)
+```
+The closed-form vertex formula and the numerical search over the fitted
+curve agree (up to rounding from the finite grid used in the search) —
+because they're two ways of finding the same maximum of the same parabola.
+:::
+:::
+
+::: {.takeaways}
+**Key Takeaways**
+
+- Greenshields' linear speed-density model, $v = v_f(1 - k/k_j)$, implies a
+  parabolic flow-density relationship with capacity $q_{\max} = v_f k_j/4$
+  at $k = k_j/2$.
+- Greenberg's and Underwood's models trade the same two-parameter
+  simplicity for a better fit in the congested or free-flow regime,
+  respectively, at the cost of poor behavior at the other extreme.
+- A fundamental diagram is a local, empirical fit — always sanity-check
+  predictions against the density range the data actually covered.
+:::

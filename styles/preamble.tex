@@ -1,0 +1,34 @@
+% Colour + type identity for the PDF edition, layered on top of KOMA-Script's
+% scrbook defaults. Deliberately avoids touching Quarto's internal callout
+% (tcolorbox) macros so the PDF build stays robust.
+
+\usepackage{xcolor}
+\definecolor{trafficasphalt}{HTML}{23262B}
+\definecolor{trafficteal}{HTML}{0E6E77}
+\definecolor{trafficamber}{HTML}{A5760A}
+\definecolor{trafficorange}{HTML}{B03A22}
+\definecolor{trafficslate}{HTML}{4B535B}
+
+\addtokomafont{disposition}{\color{trafficasphalt}}
+\addtokomafont{chapter}{\color{trafficasphalt}}
+\addtokomafont{section}{\color{trafficteal}}
+\addtokomafont{subsection}{\color{trafficasphalt}}
+\addtokomafont{title}{\color{trafficasphalt}}
+\addtokomafont{subtitle}{\color{trafficteal}}
+\addtokomafont{author}{\color{trafficslate}}
+\addtokomafont{date}{\color{trafficslate}}
+\addtokomafont{partnumber}{\color{trafficorange}}
+\addtokomafont{part}{\color{trafficasphalt}}
+
+\RedeclareSectionCommand[
+  beforeskip=-1.4\baselineskip,
+  afterskip=1.2\baselineskip
+]{chapter}
+
+\usepackage{fancyhdr}
+\pagestyle{fancy}
+\fancyhf{}
+\renewcommand{\headrulewidth}{0.4pt}
+\fancyhead[LE]{\small\color{trafficslate}\leftmark}
+\fancyhead[RO]{\small\color{trafficslate}\rightmark}
+\fancyfoot[C]{\small\color{trafficslate}\thepage}

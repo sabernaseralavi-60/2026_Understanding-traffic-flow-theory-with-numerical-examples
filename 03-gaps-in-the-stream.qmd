@@ -1,0 +1,184 @@
+# Gaps in the Stream {#sec-gaps-in-the-stream}
+
+```{r}
+#| label: setup-ch3
+#| include: false
+library(tidyverse)
+source("R/theme_traffic.R")
+```
+
+Flow and density, from the last chapter, describe traffic in the aggregate.
+But zoom in far enough and traffic is really just a sequence of gaps — the
+time between one vehicle's arrival and the next, and the distance between
+one vehicle's bumper and the next. These gaps are where individual driving
+decisions actually happen: whether to merge, whether to cross, whether to
+follow closely or hang back. This chapter is about the two ways of
+measuring a gap, and the surprisingly elegant statistical law that governs
+them when traffic is free-flowing.
+
+## Two kinds of gap
+
+**Time headway**, $h$, is the time between the arrival of one vehicle and
+the arrival of the next vehicle at a fixed point, usually measured
+front-bumper to front-bumper, in seconds. **Spacing**, $s$, is its spatial
+twin: the distance between the same two points on successive vehicles, at
+one instant, usually in metres.
+
+These are not new, independent ideas — they are simply flow and density
+seen from the perspective of a single gap rather than an aggregate rate:
+
+$$
+\bar{h} = \frac{1}{q} \qquad\qquad \bar{s} = \frac{1}{k}
+$$
+
+The average headway is the reciprocal of flow (measured in consistent
+units — if $q$ is in veh/h, $\bar h$ comes out in hours per vehicle, which
+you'd typically convert to seconds), and the average spacing is the
+reciprocal of density.
+
+::: {.callout-note title="📊 Worked Example 3.1 — From Flow to Average Headway"}
+```{r}
+#| label: average-headway
+q_veh_hr <- 720
+avg_headway_s <- 3600 / q_veh_hr
+avg_headway_s
+```
+
+A flow of 720 veh/h corresponds to an average headway of just
+**`r avg_headway_s` seconds** between vehicles. That's the average — but
+individual headways vary a great deal around it, which is where this
+chapter's main idea comes in.
+:::
+
+## The negative exponential model
+
+If vehicles arrive at a point in a genuinely random, memoryless way — no
+platooning, no signal upstream imposing structure, just free-flowing,
+low-to-moderate traffic — then the *number* of arrivals in any time window
+follows a Poisson distribution, and a remarkable consequence follows: the
+*time between* arrivals follows a **negative exponential distribution**.
+
+$$
+P(h > t) = e^{-qt}
+$$
+
+where $q$ is flow expressed in vehicles per second and $t$ is a duration in
+seconds. The mean of this distribution is exactly $1/q$ — consistent with
+the identity above.
+
+```{r}
+#| label: fig-headway-distribution
+#| fig-cap: "500 simulated headways at q = 720 veh/h. The histogram is simulated data; the curve is the theoretical negative-exponential density with the same mean."
+set.seed(2)
+q_per_sec <- q_veh_hr / 3600
+n_vehicles <- 500
+
+headways <- tibble(headway_s = rexp(n_vehicles, rate = q_per_sec))
+
+ggplot(headways, aes(headway_s)) +
+  geom_histogram(
+    aes(y = after_stat(density)), bins = 30,
+    fill = traffic_palette[["teal"]], color = "white", linewidth = 0.2
+  ) +
+  stat_function(
+    fun = dexp, args = list(rate = q_per_sec),
+    color = traffic_palette[["safety_orange"]], linewidth = 1.1
+  ) +
+  labs(
+    title = "Simulated Headways at q = 720 veh/h",
+    subtitle = "Histogram: simulated data. Orange: theoretical density.",
+    x = "Headway (s)", y = "Density"
+  )
+```
+
+The shape is distinctive: lots of short headways, a long tail of rare long
+ones, and no peak away from zero — the most common headway is a very short
+one, not the average one. That single curve is doing a lot of work in
+practice: it's the basis of **gap acceptance theory**, used to analyze
+merging, crossing, and unsignalized-intersection behavior.
+
+::: {.callout-tip title="🛣️ Practical Insight"}
+The negative exponential model is popular because it needs only one number
+— the flow rate $q$ — to fully specify the whole distribution of gaps. Its
+main weakness is that it allows headways arbitrarily close to zero, which
+real vehicles (with real lengths and real following behavior) can't
+actually produce at high flow. In practice, it works best at low-to-moderate
+flows; at high flow, engineers often shift the whole distribution to the
+right by a minimum headway most drivers won't go below.
+:::
+
+## Application: how often does a usable gap appear?
+
+Suppose a driver waiting at a stop sign on a minor road needs a gap of at
+least $t_c$ seconds — the **critical gap** — in the major-road traffic
+stream to cross safely. Because we know the full distribution of headways,
+we can compute exactly how often such a gap arrives.
+
+::: {.callout-note title="📊 Worked Example 3.2 — Gap Acceptance at a Stop Sign"}
+The major road carries 500 veh/h. A driver needs a critical gap of 6
+seconds to cross safely.
+
+```{r}
+#| label: gap-acceptance
+q_major_veh_hr <- 500
+q_major_per_sec <- q_major_veh_hr / 3600
+t_c <- 6
+
+p_acceptable <- exp(-q_major_per_sec * t_c)
+acceptable_gaps_per_hour <- q_major_veh_hr * p_acceptable
+
+tibble(
+  probability_any_gap_is_acceptable = round(p_acceptable, 3),
+  acceptable_gaps_per_hour = round(acceptable_gaps_per_hour, 1)
+)
+```
+
+About **`r scales::percent(p_acceptable, accuracy = 0.1)`** of all gaps in
+the major stream are long enough to cross, which works out to roughly
+**`r round(acceptable_gaps_per_hour, 1)` usable gaps every hour** — a
+number a traffic engineer can use directly to estimate how long a minor-road
+driver will typically wait.
+:::
+
+::: {.callout-important title="⚠️ Common Pitfall"}
+The exponent in $P(h > t) = e^{-qt}$ requires $q$ and $t$ in *consistent*
+time units. It is extremely easy to plug an hourly flow rate directly into
+a formula expecting a per-second rate, silently getting an answer that's
+wrong by a factor of 3,600. Always convert flow to veh/second first when
+working with headways in seconds.
+:::
+
+::: {.callout-caution title="🧪 Try It Yourself"}
+A freeway on-ramp merges into a stream carrying 900 veh/h. What fraction of
+headways in that stream are *less than* 2 seconds — gaps too tight for
+comfortable merging? (Hint: you want $P(h < t)$, not $P(h > t)$; in R,
+`pexp()` gives you the former directly.)
+
+::: {.callout-note title="Solution" collapse="true"}
+```{r}
+#| label: try-it-ch3
+q_veh_hr <- 900
+q_per_sec <- q_veh_hr / 3600
+t_tight <- 2
+
+p_too_tight <- pexp(t_tight, rate = q_per_sec)
+p_too_tight
+```
+About **`r scales::percent(p_too_tight, accuracy = 0.1)`** of gaps in this
+stream are shorter than 2 seconds — a substantial fraction of merging
+opportunities that a driver would have to skip, which is exactly the kind
+of number ramp-metering studies use to decide whether a ramp needs signal
+control.
+:::
+:::
+
+::: {.takeaways}
+**Key Takeaways**
+
+- Time headway and spacing are the per-vehicle counterparts of flow and
+  density: $\bar h = 1/q$ and $\bar s = 1/k$.
+- For free-flowing, randomly arriving traffic, headways follow a negative
+  exponential distribution fully determined by the flow rate $q$.
+- This single distribution powers gap-acceptance analysis — estimating how
+  often a driver waiting to merge or cross gets a usable opportunity.
+:::

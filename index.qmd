@@ -1,0 +1,130 @@
+# Preface {.unnumbered}
+
+Stand on a footbridge over almost any busy road for ten minutes and you will
+see the entire subject of this book play out beneath you. Cars bunch up,
+spread out, brake, accelerate, and occasionally lock into a slow-moving
+crawl for no reason you can point to. It looks like chaos. It isn't. Traffic
+is one of the most thoroughly quantified human behaviors there is, and the
+patterns you're watching obey rules that are simple enough to write on one
+page and rich enough to fill a career.
+
+This book is an invitation into that subject — **traffic flow theory** — the
+branch of transportation engineering that treats a stream of vehicles the
+way a physicist treats a stream of water or a flow of current: as a system
+with measurable variables, predictable relationships, and, sometimes,
+genuine surprises.
+
+## Why another traffic flow book?
+
+Several excellent, comprehensive treatments of traffic flow theory already
+exist — dense, rigorous, and, frankly, written for readers who already know
+they need them. This book has a narrower and, I hope, friendlier goal: to
+give you working intuition and hands-on computational skill as fast as
+possible, through short chapters built almost entirely out of worked
+numerical examples.
+
+Every idea in this book is introduced the same way:
+
+1. **A plain-language explanation first.** No equation appears before you
+   understand, in words, what it is trying to capture.
+2. **A worked numerical example second**, always with real numbers you can
+   check by hand if you want to, and always with the R code that produced
+   the answer.
+3. **A practical note** connecting the idea to something an engineer,
+   planner, or curious reader would actually do with it.
+
+I have deliberately kept the book from trying to be encyclopedic. You will
+not find every variant of every model, every derivation, or a full
+reproduction of the Highway Capacity Manual. What you will find is a
+carefully chosen path through the field's core ideas — from the behavior of
+one driver following another car, to the fluid-like behavior of an entire
+freeway, to where machine learning is starting to change the picture —
+illustrated with code you can run, modify, and break.
+
+## How this book is organized
+
+Instead of following the traditional textbook order (traffic variables,
+then microscopic theory, then macroscopic theory, then applications), this
+book is organized around a single idea: **scale**. We start as close to the
+ground as possible — a single driver's foot on the pedal — and zoom out, one
+part at a time, until we reach a whole road network and a glimpse of the
+data-driven methods now reshaping the field.
+
+- **Part I — Seeing Traffic as Data** builds the vocabulary: flow, density,
+  speed, and the gaps between vehicles.
+- **Part II — One Car Follows Another** looks at traffic from the driver's
+  seat: car-following models and how individual decisions ripple outward.
+- **Part III — Traffic as a Fluid** zooms out to treat traffic as a
+  continuous stream, culminating in shockwave theory and queueing.
+- **Part IV — Traffic in the Real World** applies the theory to capacity,
+  level of service, and traffic signals.
+- **Part V — The Road Ahead** closes with a first look at data-driven
+  methods and a few closing thoughts.
+
+## How to read the boxes
+
+Throughout the book you will meet a small, consistent family of boxes:
+
+::: {.callout-note title="📊 Worked Example"}
+A fully worked numerical problem, with explanation, R code, and output. This
+is the heart of the book — read these even if you skim the surrounding text.
+:::
+
+::: {.callout-tip title="🛣️ Practical Insight"}
+A short, practice-oriented note connecting theory to engineering practice.
+:::
+
+::: {.callout-important title="⚠️ Common Pitfall"}
+A mistake that is easy to make and easy to avoid once you know it's there.
+:::
+
+::: {.callout-caution title="🧪 Try It Yourself" collapse="false"}
+A short exercise. A solution is included in a collapsible block immediately
+below it — try before you peek.
+:::
+
+## Setting up your R environment
+
+Every chapter's code was written and tested with a plain, current R
+installation plus a handful of widely used packages. If you would like to
+run the code yourself, install these once:
+
+```{r}
+#| eval: false
+install.packages(c(
+  "tidyverse",   # dplyr, ggplot2, tibble, purrr, ...
+  "deSolve",     # numerical solutions to ODEs (car-following simulations)
+  "patchwork",   # combining multiple ggplot2 plots
+  "kableExtra",  # nicely formatted tables
+  "gt",          # more nicely formatted tables
+  "scales",      # axis label formatting
+  "tidymodels"   # the short data-driven-methods chapter
+))
+```
+
+Every chapter that uses the book's shared plotting style begins its first R
+chunk with:
+
+```{r}
+#| eval: false
+source("R/theme_traffic.R")
+```
+
+which loads a single consistent `theme_traffic()` ggplot2 theme and color
+palette, so that every figure in the book — and every figure you make while
+following along — shares the same visual language.
+
+## About the code and the license
+
+All R code in this book is released under the MIT license — copy it,
+adapt it, use it in your own teaching or projects without asking permission.
+The written text and figures are © 2026 Seyed Saber Naseralavi, released
+under a CC BY-NC-ND 4.0 license (see the `LICENSE` file in the book's
+[GitHub repository](https://github.com/sabernaseralavi-60/2026_Understanding-traffic-flow-theory-with-numerical-examples)).
+The full source of the book — every `.qmd` file, every figure script — is in
+that same repository, so you can see exactly how every number and every
+plot in this book was produced.
+
+Enjoy the ride.
+
+*Seyed Saber Naseralavi*

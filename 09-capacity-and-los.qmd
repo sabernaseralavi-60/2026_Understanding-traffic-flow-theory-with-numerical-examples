@@ -1,0 +1,213 @@
+# Capacity and Level of Service {#sec-capacity-and-los}
+
+```{r}
+#| label: setup-ch9
+#| include: false
+library(tidyverse)
+source("R/theme_traffic.R")
+```
+
+@sec-fundamental-diagram gave us capacity as a clean theoretical number,
+$q_{\max} = v_f k_j / 4$ — the peak of a parabola. Real capacity is that
+same idea, adjusted for the messy details of an actual road: how many
+vehicles are trucks, how steep the grade is, how narrow the lanes are. And
+once you know a road's capacity, the next question is almost always "so is
+this road *good enough*?" — which is what **Level of Service (LOS)**
+exists to answer, in a language non-engineers can read at a glance.
+
+::: {.callout-tip title="🛣️ Practical Insight"}
+This chapter's methods are a simplified version of what the *Highway
+Capacity Manual* (HCM) does at industrial strength, with many more
+adjustment factors and empirically calibrated speed-flow curves per
+facility type. The goal here is the intuition, not a reproduction of the
+full manual.
+:::
+
+## Not all vehicles are equal
+
+A loaded truck takes up more "room" in the traffic stream than a car — not
+just physically, but in the sense that it affects the vehicles around it
+more (slower acceleration, longer braking distance, more space needed to
+follow safely, especially on a grade). Capacity analysis accounts for this
+with a **passenger car equivalent (PCE)**, $E_T$: how many "regular cars'
+worth" of impact one truck has. A heavy-vehicle adjustment factor then
+converts an ideal, cars-only capacity into a realistic mixed-traffic
+capacity:
+
+$$
+f_{HV} = \frac{1}{1 + P_T(E_T - 1)}
+$$
+
+where $P_T$ is the proportion of trucks in the traffic stream.
+
+::: {.callout-note title="📊 Worked Example 9.1 — How Much Do Trucks Cost a Lane?"}
+A freeway lane's ideal, all-passenger-car capacity is 2,400 pc/h. Trucks
+make up 10% of traffic, and on this particular grade, each truck has the
+impact of 2.5 passenger cars ($E_T = 2.5$).
+
+```{r}
+#| label: fig-truck-capacity
+#| fig-cap: "How much a lane's practical capacity falls as the truck share rises, for two grade severities (higher PCE on the steeper grade)."
+ideal_capacity <- 2400 # pc/h/ln
+f_hv <- function(p_t, e_t) 1 / (1 + p_t * (e_t - 1))
+
+p_t <- 0.10
+e_t <- 2.5
+capacity_adjusted <- ideal_capacity * f_hv(p_t, e_t)
+
+sensitivity <- expand_grid(
+  p_t = seq(0, 0.3, by = 0.01),
+  grade = c("Mild grade (E[T] = 1.5)", "Steep grade (E[T] = 3.0)")
+) |>
+  mutate(
+    e_t = if_else(str_detect(grade, "1.5"), 1.5, 3.0),
+    capacity_veh_hr = ideal_capacity * f_hv(p_t, e_t)
+  )
+
+ggplot(sensitivity, aes(p_t, capacity_veh_hr, color = grade)) +
+  geom_line(linewidth = 1.1) +
+  scale_color_manual(
+    values = unname(traffic_palette[c("teal", "safety_orange")]),
+    name = NULL
+  ) +
+  scale_x_continuous(labels = scales::percent) +
+  labs(title = "Practical Lane Capacity Falls as Truck Share Rises",
+       x = "Truck share of traffic", y = "Practical capacity (veh/h/lane)")
+```
+
+At 10% trucks and $E_T = 2.5$: $f_{HV} =$ `r round(f_hv(p_t, e_t), 3)`, so
+the lane's real-world capacity drops from 2,400 to about
+**`r round(capacity_adjusted)` vehicles per hour** — an
+**`r scales::percent(1 - f_hv(p_t, e_t), accuracy = 1)`** reduction from
+just one in ten vehicles being a truck.
+:::
+
+::: {.callout-important title="⚠️ Common Pitfall"}
+$f_{HV}$ converts between a *passenger-car-equivalent* flow rate and a
+*mixed-vehicle* flow rate. Forgetting which one you're working with — and
+comparing a mixed-vehicle traffic count directly against a pc/h capacity
+number without adjusting either one — is one of the most common
+off-by-a-noticeable-margin errors in practical capacity analysis.
+:::
+
+## From a number to a letter grade
+
+A $v/c$ ratio near 1.0 tells an engineer the road is at its limit. It tells
+almost nobody else anything useful. **Level of Service** translates
+operating conditions — in this simplified version, based on density — into
+a single letter from A (free-flowing) to F (breakdown), the same idea as a
+school report card.
+
+::: {.callout-note title="📊 Worked Example 9.2 — Grading a Freeway Lane"}
+Using a simple speed-density relationship for this lane ($v_f = 100$ km/h,
+$k_j = 96$ veh/km, giving a capacity of exactly 2,400 veh/h — consistent
+with the ideal capacity above) and a simplified, illustrative set of
+density thresholds inspired by (but not identical to) the HCM's freeway LOS
+criteria:
+
+```{r}
+#| label: fig-los-chart
+#| fig-cap: "A simplified LOS chart: density thresholds (colored bands, green=free-flowing to red=breakdown) against the density this lane's own speed-density curve implies at each demand level. Orange points are the five demand scenarios in the table below."
+v_f2 <- 100
+k_j2 <- 96
+q_max2 <- v_f2 * k_j2 / 4
+
+k_from_q_free <- function(q, v_f, k_j) {
+  a <- v_f / k_j
+  disc <- v_f^2 - 4 * a * q
+  (v_f - sqrt(pmax(disc, 0))) / (2 * a)
+}
+
+classify_los <- function(k) {
+  case_when(
+    k <= 10 ~ "A", k <= 18 ~ "B", k <= 27 ~ "C",
+    k <= 37 ~ "D", k <= 48 ~ "E", TRUE ~ "F"
+  )
+}
+
+scenarios <- tibble(demand_veh_hr = c(600, 1200, 1800, 2200, 2500)) |>
+  mutate(
+    v_over_c = round(demand_veh_hr / q_max2, 2),
+    density_veh_km = if_else(demand_veh_hr <= q_max2,
+      k_from_q_free(demand_veh_hr, v_f2, k_j2), NA_real_),
+    los = if_else(demand_veh_hr > q_max2, "F",
+                   classify_los(density_veh_km))
+  )
+
+los_levels <- c("A", "B", "C", "D", "E")
+los_bands <- tibble(
+  los = factor(los_levels, levels = los_levels),
+  k_min = c(0, 10, 18, 27, 37), k_max = c(10, 18, 27, 37, 48)
+)
+los_colors <- c(
+  A = "#2E7D32", B = "#7CB342", C = "#FDD835",
+  D = "#FB8C00", E = "#E53935"
+)
+
+curve_data2 <- tibble(demand = seq(1, q_max2, length.out = 200)) |>
+  mutate(density = k_from_q_free(demand, v_f2, k_j2))
+
+asphalt <- traffic_palette[["asphalt"]]
+
+ggplot() +
+  geom_rect(data = los_bands,
+            aes(xmin = 0, xmax = q_max2, ymin = k_min, ymax = k_max,
+                fill = los), alpha = 0.25) +
+  geom_line(data = curve_data2, aes(demand, density),
+            color = asphalt, linewidth = 1.1) +
+  geom_point(data = filter(scenarios, !is.na(density_veh_km)),
+             aes(demand_veh_hr, density_veh_km),
+             color = "white", fill = asphalt, shape = 21,
+             size = 3, stroke = 1) +
+  scale_fill_manual(values = los_colors, name = "LOS") +
+  labs(title = "A Simplified Freeway LOS Chart",
+       x = "Demand (veh/h)", y = "Density (veh/km)")
+```
+
+```{r}
+#| label: tbl-los-scenarios
+scenarios
+```
+
+Four of the five demand levels fall on the stable part of the curve,
+graded A through E as density climbs. The fifth, 2,500 veh/h, *exceeds*
+this lane's 2,400 veh/h capacity altogether — there is no stable density
+for it, because demand cannot actually be served at that rate. It's
+automatically LOS F: not "very congested," but genuinely oversaturated.
+:::
+
+::: {.callout-caution title="🧪 Try It Yourself"}
+Using `k_from_q_free()` and `classify_los()` above, find the LOS for a
+demand of 2,000 veh/h on this same lane, and for 2,350 veh/h. How much
+worse does the last 350 veh/h of demand make things, compared to the
+previous 400 veh/h?
+
+::: {.callout-note title="Solution" collapse="true"}
+```{r}
+#| label: try-it-ch9
+tibble(demand_veh_hr = c(2000, 2350)) |>
+  mutate(
+    density_veh_km =
+      k_from_q_free(demand_veh_hr, v_f2, k_j2),
+    los = classify_los(density_veh_km)
+  )
+```
+Density rises steeply near capacity — the last 350 veh/h before capacity
+pushes density up far more than the 400 veh/h before it did, because the
+speed-density curve gets steeper as it approaches the jam density. This is
+the mathematical reason LOS tends to "fall off a cliff" near capacity
+rather than degrading smoothly.
+:::
+:::
+
+::: {.takeaways}
+**Key Takeaways**
+
+- Real-world capacity is an *ideal* capacity discounted by adjustment
+  factors — heavy vehicles, grade, lane width — with the heavy-vehicle
+  factor $f_{HV} = 1/(1+P_T(E_T-1))$ usually the largest single effect.
+- Level of Service translates a technical operating condition (here,
+  density) into an A–F grade that's easy to communicate to non-engineers.
+- Demand that exceeds capacity has no stable operating point at all — it's
+  automatically the worst grade, not just a bad one.
+:::

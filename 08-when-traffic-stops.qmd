@@ -1,0 +1,194 @@
+# When Traffic Stops {#sec-when-traffic-stops}
+
+```{r}
+#| label: setup-ch8
+#| include: false
+library(tidyverse)
+library(patchwork)
+source("R/theme_traffic.R")
+```
+
+Shockwave analysis, in the last chapter, asked *where* congestion is and
+*how fast* its boundaries move. This chapter asks a more immediately
+practical question: if you're one of the vehicles caught in it, *how long
+will you be stuck?* The tool for that question is simpler than a
+shockwave diagram, and it's the one most transportation agencies actually
+use day to day: the **cumulative arrival-departure diagram**.
+
+## Counting vehicles in, counting vehicles out
+
+Instead of tracking density and speed, this method just counts. Define:
+
+- $A(t)$ — the cumulative number of vehicles that have *arrived* at a
+  bottleneck by time $t$.
+- $D(t)$ — the cumulative number that have *departed* (gotten through it)
+  by time $t$.
+
+Two simple facts do all the work. First, $D(t)$ can never exceed $A(t)$ —
+you can't discharge a vehicle that hasn't arrived yet. Second, $D(t)$ can
+never increase faster than the bottleneck's capacity, no matter how many
+vehicles are waiting. Whenever demand exceeds capacity, a gap opens up
+between the two curves, and that gap tells you everything:
+
+- **Queue length** at time $t$ is the *vertical* distance $A(t) - D(t)$.
+- **Delay** experienced by the vehicle that arrives $N$-th is the
+  *horizontal* distance between the curves at that $N$.
+- **Total delay**, summed over every vehicle, is the *area* trapped between
+  the two curves.
+
+::: {.callout-note title="📊 Worked Example 8.1 — A Three-Hour Bottleneck"}
+A bottleneck has a constant capacity of 4,000 veh/h. Demand arrives at
+3,000 veh/h for the first hour, spikes to 5,000 veh/h for the second hour
+(exceeding capacity), then drops to 2,000 veh/h for the third.
+
+```{r}
+#| label: bottleneck-simulation
+capacity <- 4000 # veh/h
+
+arrival_rate <- function(t) {
+  case_when(t < 1 ~ 3000, t < 2 ~ 5000, TRUE ~ 2000)
+}
+
+dt <- 1 / 120 # hours (30-second steps)
+t_seq <- seq(0, 3, by = dt)
+q_in <- arrival_rate(t_seq)
+
+A <- cumsum(q_in * dt)
+D <- numeric(length(t_seq))
+for (i in 2:length(t_seq)) {
+  D[i] <- min(A[i], D[i - 1] + capacity * dt)
+}
+
+queueing <- tibble(t_hr = t_seq, A_veh = A, D_veh = D, queue_veh = A - D)
+```
+
+```{r}
+#| label: fig-cumulative-diagram
+#| fig-cap: "Top: cumulative arrivals (teal) and departures (orange) at the bottleneck; the shaded area is total vehicle-delay. Bottom: the resulting queue length over time."
+p_cumulative <- ggplot(queueing, aes(t_hr)) +
+  geom_ribbon(aes(ymin = D_veh, ymax = A_veh),
+              fill = traffic_palette[["amber"]], alpha = 0.25) +
+  geom_line(aes(y = A_veh), color = traffic_palette[["teal"]],
+            linewidth = 1) +
+  geom_line(aes(y = D_veh), color = traffic_palette[["safety_orange"]],
+            linewidth = 1) +
+  labs(title = "Cumulative Arrivals and Departures", x = NULL,
+       y = "Cumulative vehicles")
+
+p_queue <- ggplot(queueing, aes(t_hr, queue_veh)) +
+  geom_area(fill = traffic_palette[["asphalt"]], alpha = 0.75) +
+  labs(title = "Queue Length", x = "Time (h)", y = "Vehicles waiting")
+
+p_cumulative / p_queue
+```
+
+```{r}
+#| label: delay-summary
+total_delay_veh_hr <- sum(queueing$queue_veh) * dt
+n_vehicles <- max(queueing$A_veh)
+avg_delay_min <- (total_delay_veh_hr / n_vehicles) * 60
+max_queue <- max(queueing$queue_veh)
+t_clear <- queueing$t_hr[
+  which(queueing$queue_veh < 1e-6 & queueing$t_hr > 2)
+][1]
+
+tibble(
+  total_delay_veh_hr = round(total_delay_veh_hr),
+  vehicles_processed = round(n_vehicles),
+  avg_delay_per_vehicle_min = round(avg_delay_min, 1),
+  max_queue_vehicles = round(max_queue),
+  queue_clears_at_hr = round(t_clear, 2)
+)
+```
+
+Even though demand exceeded capacity for only one hour, the queue peaks at
+about **`r round(max_queue)` vehicles** and doesn't fully clear until
+**`r round(t_clear, 2)` hours** in — half an hour after the demand spike
+itself ended, because the bottleneck needed that extra time to work through
+the backlog at its fixed capacity. Altogether, this single hour of
+over-demand cost roughly **`r round(total_delay_veh_hr)` vehicle-hours** of
+delay, averaging **`r round(avg_delay_min, 1)` minutes** per vehicle across
+everyone who passed through during the 3-hour analysis period.
+:::
+
+::: {.callout-tip title="🛣️ Practical Insight"}
+Notice that the queue kept growing for the entire second hour even though
+departures never stopped — the bottleneck was working at full capacity the
+whole time. A bottleneck at 100% of capacity is not "handling" its demand;
+it's falling behind at the fastest possible rate whenever arrivals exceed
+it, one vehicle at a time. This is exactly why highway agencies care so
+much about keeping demand *under* capacity, not just *up to* it.
+:::
+
+::: {.callout-important title="⚠️ Common Pitfall"}
+A frequent modeling error is letting departures track arrivals whenever
+arrivals drop below capacity — forgetting that if a *backlog* already
+exists, the bottleneck keeps discharging at full capacity regardless of the
+*current* arrival rate, until the backlog is gone. In our example, the
+departure rate stayed at the full 4,000 veh/h from $t=1$ all the way to
+$t=2.5$, even though arrivals had already dropped to 2,000 veh/h at $t=2$.
+The code above avoids this by construction — `D[i]` is always the *minimum*
+of what has arrived and what capacity allows — but it's an easy mistake to
+make when reasoning informally.
+:::
+
+## Where randomness fits in
+
+This whole model is **deterministic**: it assumes vehicles arrive at
+smooth, known rates. Real arrivals fluctuate — recall the negative
+exponential headways from @sec-gaps-in-the-stream. That randomness means
+short-lived queues can form even when *average* demand is comfortably below
+capacity, simply because vehicles bunch up faster than they can be served
+for a few minutes at a time. Stochastic queueing models (built on exactly
+the headway distributions from Chapter 3) capture this; this book keeps to
+the deterministic case because it already carries the main intuition, at a
+fraction of the mathematical overhead.
+
+::: {.callout-caution title="🧪 Try It Yourself"}
+Suppose the bottleneck in Worked Example 8.1 had a slightly higher capacity
+— 4,500 veh/h instead of 4,000 — with the same demand profile. Recompute
+the maximum queue and total delay. How much did half a lane's worth of
+extra capacity actually save?
+
+::: {.callout-note title="Solution" collapse="true"}
+```{r}
+#| label: try-it-ch8
+capacity_improved <- 4500
+
+D2 <- numeric(length(t_seq))
+for (i in 2:length(t_seq)) {
+  D2[i] <- min(A[i], D2[i - 1] + capacity_improved * dt)
+}
+queue2 <- A - D2
+
+tibble(
+  capacity = c(4000, 4500),
+  max_queue_vehicles = round(
+    c(max(queueing$queue_veh), max(queue2))
+  ),
+  total_delay_veh_hr = round(
+    c(sum(queueing$queue_veh) * dt, sum(queue2) * dt)
+  )
+)
+```
+A 12.5% increase in capacity (4,000 → 4,500 veh/h) cuts both the maximum
+queue and the total delay by roughly half — a disproportionate payoff,
+because the bottleneck spends less total time in a backlogged state at all.
+This nonlinearity is a big part of why even modest capacity improvements at
+the *right* bottleneck can have an outsized effect.
+:::
+:::
+
+::: {.takeaways}
+**Key Takeaways**
+
+- Cumulative arrival ($A(t)$) and departure ($D(t)$) curves turn a
+  bottleneck's behavior into simple geometry: queue length is a vertical
+  gap, delay is a horizontal gap, and total delay is the area between them.
+- Departures are always capped at capacity — once a backlog exists, it
+  keeps draining at the capacity rate regardless of the current arrival
+  rate.
+- This deterministic model ignores the randomness in real arrivals
+  (@sec-gaps-in-the-stream), so it tends to understate delay when demand
+  sits close to, but technically under, capacity.
+:::

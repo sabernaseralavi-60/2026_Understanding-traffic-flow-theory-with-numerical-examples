@@ -1,0 +1,99 @@
+project:
+  type: book
+
+book:
+  title: "Understanding Traffic Flow Theory"
+  subtitle: "A Modern, Example-Driven Journey from a Single Car to the Whole Network"
+  author: "Seyed Saber Naseralavi"
+  date: today
+  date-format: "MMMM YYYY"
+  cover-image: images/cover.png
+  favicon: images/favicon.png
+  site-url: https://sabernaseralavi-60.github.io/2026_Understanding-traffic-flow-theory-with-numerical-examples/
+  repo-url: https://github.com/sabernaseralavi-60/2026_Understanding-traffic-flow-theory-with-numerical-examples
+  repo-actions: [edit, issue]
+  page-footer:
+    left: |
+      Understanding Traffic Flow Theory &copy; 2026 Seyed Saber Naseralavi
+    right: |
+      Built with [Quarto](https://quarto.org)
+  navbar:
+    background: dark
+    pinned: true
+  sidebar:
+    style: floating
+    background: light
+    collapse-level: 1
+  chapters:
+    - index.qmd
+    - about-the-author.qmd
+    - part: "Part I &mdash; Seeing Traffic as Data"
+      chapters:
+        - 01-why-traffic-flow-theory.qmd
+        - 02-three-numbers.qmd
+        - 03-gaps-in-the-stream.qmd
+    - part: "Part II &mdash; One Car Follows Another"
+      chapters:
+        - 04-chasing-the-car-ahead.qmd
+        - 05-individuals-to-streams.qmd
+    - part: "Part III &mdash; Traffic as a Fluid"
+      chapters:
+        - 06-fundamental-diagram.qmd
+        - 07-waves-in-the-stream.qmd
+        - 08-when-traffic-stops.qmd
+    - part: "Part IV &mdash; Traffic in the Real World"
+      chapters:
+        - 09-capacity-and-los.qmd
+        - 10-signals-and-intersections.qmd
+    - part: "Part V &mdash; The Road Ahead"
+      chapters:
+        - 11-data-driven-traffic-flow.qmd
+        - 12-epilogue.qmd
+  page-navigation: true
+  search: true
+  reader-mode: true
+
+bibliography: []
+
+format:
+  html:
+    theme:
+      light: [cosmo, styles/traffic-light.scss]
+      dark: [cosmo, styles/traffic-dark.scss]
+    code-fold: show
+    code-tools: true
+    code-link: true
+    highlight-style: github
+    fig-width: 7
+    fig-height: 4.5
+    fig-align: center
+    toc-depth: 3
+    number-sections: true
+    smooth-scroll: true
+    linkcolor: teal
+  pdf:
+    documentclass: scrbook
+    classoption: [oneside, open=any]
+    papersize: b5
+    geometry: [margin=1.6cm]
+    code-overflow: wrap
+    code-block-bg: true
+    fontsize: 10pt
+    toc-depth: 2
+    number-sections: true
+    colorlinks: true
+    linkcolor: NavyBlue
+    citecolor: NavyBlue
+    urlcolor: NavyBlue
+    fig-width: 6
+    fig-height: 3.8
+    fig-pos: 'H'
+    include-in-header: styles/preamble.tex
+    keep-tex: false
+
+execute:
+  freeze: auto
+  echo: true
+  warning: false
+  message: false
+  cache: false

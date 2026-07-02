@@ -1,0 +1,67 @@
+# Epilogue {#sec-epilogue}
+
+We started on a footbridge, watching a single stream of cars bunch and
+spread for no reason we could point to. Eleven chapters later, we've built
+enough theory to actually explain that footbridge view, from the ground up:
+
+- A **single driver** reacts to the car ahead with a short delay
+  (@sec-chasing-the-car-ahead) — and chaining enough of those individually
+  reasonable reactions together is, by itself, enough to manufacture a
+  stop-and-go wave out of nothing (@sec-individuals-to-streams).
+- The **whole stream**, viewed as a fluid, obeys a conservation law that
+  turns a fitted speed-density curve (@sec-fundamental-diagram) into exact
+  predictions about where congestion forms and how fast its edges move
+  (@sec-waves-in-the-stream) — sometimes backward, against every vehicle in
+  it.
+- A **bottleneck**, whether it's a work zone or a red light, produces the
+  same runaway-delay signature as it approaches saturation, whether you
+  analyze it with cumulative counting (@sec-when-traffic-stops) or a
+  purpose-built signal-timing formula (@sec-signals-and-intersections).
+- And the same variables — flow, density, speed, the gaps between vehicles
+  — that this book's theory was built around turn out to be exactly the
+  right features for the data-driven models now supplementing that theory
+  (@sec-data-driven-traffic-flow).
+
+None of that is the whole field. It's a path through it — one specific,
+deliberately narrow route from a single car to a whole network, chosen so
+that every stop along the way came with a number you could compute
+yourself and check.
+
+## Further reading
+
+This book was written using, as its sole reference, Wolfgang Leutzbach's
+*Introduction to the Theory of Traffic Flow* (Springer, 1988) — the
+classic, rigorous text this book's title deliberately echoes, and whose
+choice of core topics (traffic stream variables, headway distributions,
+car-following, macroscopic and kinematic-wave theory, queueing) shaped
+which subjects earned a chapter here, even though every chapter's structure,
+examples, and code are entirely original. If this book gave you working
+intuition, Leutzbach's book — and Adolf D. May's *Traffic Flow
+Fundamentals* (Prentice Hall, 1990), a comprehensive companion covering
+much of the same ground with a strong applications focus — are natural next
+steps for full mathematical rigor and breadth this book deliberately left
+out. For the applied, day-to-day engineering side of capacity and Level of
+Service touched on in @sec-capacity-and-los, the *Highway Capacity Manual*
+(Transportation Research Board) is the field's standard reference.
+
+## About the code
+
+Every number, table, and figure in this book was produced by the R code
+printed alongside it — nothing was computed separately and pasted in. The
+full source is in this book's
+[GitHub repository](https://github.com/sabernaseralavi-60/2026_Understanding-traffic-flow-theory-with-numerical-examples):
+
+- Each chapter is a single `.qmd` file, numbered in reading order.
+- `R/theme_traffic.R` defines the one shared `theme_traffic()` ggplot2
+  theme and color palette used throughout.
+- The whole book — this HTML edition and a matching PDF — builds with a
+  single `quarto render` from a plain R and Quarto installation; see the
+  repository's `README.md` for the exact package list.
+
+R code throughout this book is released under the MIT license; the text
+and figures are © 2026 Seyed Saber Naseralavi, licensed CC BY-NC-ND 4.0.
+Clone it, run it, break it, and see what changes.
+
+Thank you for reading this far. If a single one of these chapters changed
+how you see traffic the next time you're stuck in it, this book did its
+job.
